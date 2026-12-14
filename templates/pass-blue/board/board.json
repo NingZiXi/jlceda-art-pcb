@@ -1,0 +1,24 @@
+{
+ "note": "template outline only (from 终末地小刻 PCB1); a real job always uses its own snapshot",
+ "fills": [
+  {
+   "id": "template-qr",
+   "layer": 4,
+   "src": [
+    "R",
+    57.9357,
+    -3654.2,
+    196.8504,
+    196.8504,
+    0,
+    0
+   ],
+   "bb": {
+    "minX": 57.8357,
+    "minY": -3851.1503999999995,
+    "maxX": 254.8861,
+    "maxY": -3654.0999999999995
+   }
+  }
+ ]
+}

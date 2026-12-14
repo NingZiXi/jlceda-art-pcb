@@ -1,0 +1,3 @@
+*.wkb binary
+*.png binary
+*.gko -text
