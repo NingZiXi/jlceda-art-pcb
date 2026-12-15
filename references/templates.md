@@ -129,6 +129,7 @@ python artpcb.py preview --job J --tags A --crop front:脸:10,30,30,45
 - `merge` 把中间色并到某一类。
 - `gold_rule` 用来补认偏暖的金色。
 - 透明像素（alpha < 128）算 dark。
+- `bare`（基材色）只在颜色离原型色足够近时才算（`bare_dist`，默认 RGB 距离 30）；整张图里这种像素少于 `bare_min_frac`（默认 0.2%）时整张都不算。金色和浅蓝交界处的抗锯齿像素会混出黄绿，靠这两条才不会被误认成基材色。
 - 立绘分辨率低时细节会粗：正面最好每毫米 25 像素以上。
 
 生图提示词里给的 hex 就是 `tones.prompt`，要和 `tones.rgb` 的原型色对应。
@@ -160,9 +161,12 @@ python artpcb.py preview --job J --tags A --crop front:脸:10,30,30,45
   - `bands`：在哪两色之间打点，默认 `["dark-light", "light-white"]`。
   - `dist`：颜色离那条线多远就不算，RGB 距离，默认 45。
   - `open`：窄于 `open` × `pitch` 的条带不打点，默认 0.5，这样抗锯齿边缘不会变成点。
-  - `shape`：`round` 或 `square`。
+  - `shape`：`round` 圆点、`square` 方点、`irregular` 边缘不规则的点（手工网印的感觉）。
+  - `arrangement`：`grid` 方格排列、`staggered` 交错排列（六角）。
+  - `variation`：0–1，点的大小随机起伏，默认 0。
+  - `exclude`：不打网点的框，mm，本面视图坐标，例如眼睛这类要保持干净的地方。
   - `min_dot`：最小点径。默认白点用 `silk_min`，浅色点用 `cu_min`；更小的点直接去掉，更小的孔直接填上。
-- 金色永远不打点。
+- 金色和基材色永远不打点。
 - 立绘是纯平四色时，网点几乎不起作用。想要网点，生图提示词里就允许头发、阴影有柔和的明暗过渡。
 
 **金属描边 `edges`**（可选风格，默认不开；先问用户，或出对比图让用户看了再定）
@@ -177,4 +181,13 @@ python artpcb.py preview --job J --tags A --crop front:脸:10,30,30,45
   - `method`：`canny` 是 PCB_lightgraph 原来的做法，一条细线两侧会各出一条线，叠成粗金带，一般不用。
 - 金线一多，顶点数会涨：陈千羽正面开描边后铜层约 21 万、开窗层约 18 万。`build` 超过 25 万会报错，这时调高 `min_len` 或 `simplify`，或者加 `exclude`。
 - `check.json` 的 `thin.gold_thinner_than_open_min` 会变大，因为线头是尖的。汇报时说明：这些地方实物上金线会变细或断开。
+
+## 第五色：基材色（`bare`）
+
+阻焊开窗、下面不放铜，露出的是板材本身的颜色：黄绿，预览里是 #99BB77。这一招来自 PCB_lightgraph 的"裸露基材"。
+- **立绘里**：pass-blue 的 `tones.rgb` 里有 `bare` 原型色 #99BB77。生图提示词里加上这个颜色，画在想用的地方，例如云、雾、远处的光、龙眼周围。
+- **装饰元素里**：`tone` 写 `bare`。
+- 和蓝、白、金都不一样，适合当点缀或大块的柔和底色。成品上没有光泽，是哑光的板材质感。
+- 规则：基材色开窗和所有铜保持 `cu_to_bare`（0.08 mm）的距离，和金色开窗之间留阻焊。网点和金属描边都不碰它。
+- 实际颜色因板材批次略有差异，第一次用时提醒用户拿实物对照。
 

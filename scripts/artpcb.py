@@ -8,7 +8,8 @@
   init      --template NAME          new job folder for one board; then put the two figure pictures in art/
   snapshot  --cli EXE --session ID   read the live board (read-only): ids, outline, cut-outs, fills, images
   build     [front back] [--tag T]   figure -> 4 tones -> vtracer; decoration drawn by the template; process rules
-  preview   [--tags A,B] [--crop side:name:x0,y0,x1,y1 ...] [--px N] [--out FILE]   simulated finished colours
+  preview   [--tags A,B] [--crop side:name:x0,y0,x1,y1 ...] [--px N] [--out FILE] [--flat]   simulated finished colours
+                                     (--flat: no anti-aliasing, only the finished colours - for checking the separation)
   install   --dry-run | --apply      replace the 6 artwork image primitives (one command group, rollback on failure)
   verify    [--no-export]            export Gerber from the live board and compare with the local layers
   drc                                ask the editor for a DRC verdict (often inconclusive - report honestly)
@@ -32,6 +33,7 @@ def main():
     ap.add_argument('--tag'); ap.add_argument('--tags')
     ap.add_argument('--crop', action='append', default=[])
     ap.add_argument('--px', type=int); ap.add_argument('--out'); ap.add_argument('--name')
+    ap.add_argument('--flat', action='store_true')
     ap.add_argument('--dry-run', action='store_true'); ap.add_argument('--apply', action='store_true')
     ap.add_argument('--no-export', action='store_true')
     ap.add_argument('--template'); ap.add_argument('--like')
@@ -135,10 +137,10 @@ def main():
         px = a.px or (110 if a.crop else 40)
         for c in (a.crop or [f'{sd}:{sd}:0,0,{B.W},{B.H}' for sd in sides]):
             side, name, box = c.split(':'); box = tuple(float(v) for v in box.split(','))
-            rows.append([(f'{t} · {name} · 模拟成品', render.compose(job, B, side, rules.load(job, side, t), box, px)) for t in tags])
+            rows.append([(f'{t} · {name} · 模拟成品', render.compose(job, B, side, rules.load(job, side, t), box, px, a.flat)) for t in tags])
         if not a.crop:
             rows = [sum(rows, [])]
-        out = Path(a.out) if a.out else job.p('out', f'preview-{"-".join(tags)}{"-detail" if a.crop else ""}.png')
+        out = Path(a.out) if a.out else job.p('out', f'preview-{"-".join(tags)}{"-detail" if a.crop else ""}{"-flat" if a.flat else ""}.png')
         print(out, render.sheet(rows, out))
 
     elif a.cmd in ('install', 'verify', 'drc', 'package'):

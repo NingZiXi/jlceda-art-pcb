@@ -13,7 +13,8 @@ differs on this board:
                         "set": {"title1": {"cap": 3.4}},    per-element overrides (merged into the element)
                         "add": [{"type": "bus", ...}]}}     extra elements (painted after the template's)
 
-Element types (all mm in the view of the side, y down; "tone" is light | white | gold | dark):
+Element types (all mm in the view of the side, y down; "tone" is light | white | gold | bare | dark;
+bare = mask opened with no copper: the laminate itself shows, a fifth colour):
   border inset (mm in from the real outline and cut-outs), w: a frame line that follows the board's shape
   rect   box [x0,y0,x1,y1], chamfer (mm or [tl,tr,br,bl]), w (outline width; omit for filled)
   poly   pts                     line   pts, w             xmark  c, size, w, gap
@@ -46,8 +47,9 @@ from . import lettering, rules, effects
 from .trace import Shaper, subpaths, PPM, PAINT
 
 ROOT = Path(__file__).resolve().parents[2] / 'templates'
-TONES = ('light', 'white', 'gold')
-CLASS_TONE = {1: 'light', 2: 'white', 3: 'gold'}        # class 0 = dark (nothing)
+TONES = ('light', 'white', 'gold', 'bare')
+CLASS_TONE = {1: 'light', 2: 'white', 3: 'gold', 4: 'bare'}   # class 0 = dark (nothing)
+NCLS = 5
 DIRS = dict(E=(1, 0), W=(-1, 0), N=(0, -1), S=(0, 1), NE=(1, -1), NW=(-1, -1), SE=(1, 1), SW=(-1, 1))
 
 
@@ -376,7 +378,7 @@ class Place:
 def _classify(rgba, tones):
     a = rgba[..., :3].astype('f')
     protos, labs = [], []
-    order = dict(dark=0, light=1, white=2, gold=3)
+    order = dict(dark=0, light=1, white=2, gold=3, bare=4)
     merge = tones.get('merge', {})
     for name, ps in tones['rgb'].items():
         k = order[merge.get(name, name)]
@@ -384,6 +386,12 @@ def _classify(rgba, tones):
             protos.append(p); labs.append(k)
     P = np.array(protos, 'f')
     d = ((a[:, :, None, :] - P[None, None]) ** 2).sum(-1)
+    isb = np.array(labs) == 4
+    if isb.any():                       # bare (laminate colour) only when really that colour, and used on purpose
+        near = d[..., isb].min(-1) < tones.get('bare_dist', 30) ** 2
+        if near.mean() < tones.get('bare_min_frac', 0.002):
+            near[:] = False
+        d[..., isb] = np.where(near[..., None], d[..., isb], np.inf)
     cls = np.array(labs, 'u1')[d.argmin(-1)]
     if tones.get('gold_rule', True):
         R, G, Bc = a[..., 0], a[..., 1], a[..., 2]
@@ -394,13 +402,13 @@ def _classify(rgba, tones):
 
 
 def _smooth_up(cls, U, sigma):
-    oh = np.stack([nd.gaussian_filter((cls == k).astype('f'), sigma) for k in range(4)])
+    oh = np.stack([nd.gaussian_filter((cls == k).astype('f'), sigma) for k in range(NCLS)])
     return np.stack([nd.zoom(o, U, order=1) for o in oh]).argmax(0).astype('u1')
 
 
 def _islands(cls, amin_px):
     small = np.zeros(cls.shape, bool)
-    for k in range(4):
+    for k in range(NCLS):
         lab, n = nd.label(cls == k)
         if n:
             cnt = np.bincount(lab.ravel()); bad = cnt < amin_px; bad[0] = False
@@ -411,7 +419,7 @@ def _islands(cls, amin_px):
     return cls
 
 
-VPAL = np.array([[12, 30, 58], [79, 146, 215], [250, 252, 252], [200, 160, 70]], 'u1')
+VPAL = np.array([[12, 30, 58], [79, 146, 215], [250, 252, 252], [200, 160, 70], [150, 190, 110]], 'u1')
 
 
 def _vtrace(cls, speckle=4):
@@ -455,7 +463,7 @@ def _paint(svg, B, M, U, ox, oy):
     cov = lambda m: m.reshape(Hc // PAINT, PAINT, Wc // PAINT, PAINT).mean((1, 3))
     shape = (int(np.ceil(B.H * PPM)), int(np.ceil(B.W * PPM)))
     pad = lambda a: np.pad(a, ((0, shape[0] - a.shape[0]), (0, shape[1] - a.shape[1])))
-    return {c: pad(cov((lab == c).astype('f'))) for c in (1, 2, 3)}
+    return {c: pad(cov((lab == c).astype('f'))) for c in (1, 2, 3, 4)}
 
 
 def figure(job, B, side, tpl, W):
@@ -479,10 +487,10 @@ def figure(job, B, side, tpl, W):
     if any(f.get(k) not in (None, False) for k in ('halftone', 'edges')):                     # optional effects, see effects.py
         F, fx = effects.apply(F, rgba, _classify(rgba, tpl.c['tones']), M, tpl.c['tones'], f, job.rules)
     S = Shaper(job)
-    tol = {c: 0.0015 for c in (1, 2, 3)}
+    tol = {c: 0.0015 for c in (1, 2, 3, 4)}
     if f.get('edges') not in (None, False):                       # gold lines are long: coarser tolerance
         tol[3] = (f['edges'] if isinstance(f['edges'], dict) else {}).get('simplify', 0.004)
-    out = {CLASS_TONE[c]: S.clean(sh.simplify(S.iso(F[c]), tol[c], preserve_topology=True), 0.003, hole_min=0.003) for c in (1, 2, 3)}
+    out = {CLASS_TONE[c]: S.clean(sh.simplify(S.iso(F[c]), tol[c], preserve_topology=True), 0.003, hole_min=0.003) for c in (1, 2, 3, 4)}
     return out, dict(px_per_mm=round(M.ax, 2), picture_extent_mm=[round(v, 2) for v in M.extent],
                      covers_window=bool(sh.box(*M.extent).buffer(1e-6).covers(W)), **fx)
 
@@ -540,7 +548,8 @@ def build_side(job, B, side, tpl, with_figure=True):
         b = _op(lambda a, s, c, d, f: a.difference(s).difference(c).difference(d).difference(f), back[k], sil, clear, dall, fall)
         lay[k] = _op(lambda *gs: sh.union_all(gs), g, b, deco[k])
     einfo = binfo + einfo
-    L = rules.finish(job, B, side, lay['gold'], lay['white'])
+    L = rules.finish(job, B, side, lay['gold'], lay['white'], lay['bare'])
+    bare = L.pop('bare')
     R, S = job.rules, Shaper(job)
     safe = B.board(side).buffer(-R['cu_edge'], quad_segs=32)
     cut, keep = B.cuts(side), B.keep(side)
@@ -550,14 +559,22 @@ def build_side(job, B, side, tpl, with_figure=True):
         safe = safe.difference(keep.buffer(R['keepout'], join_style='mitre'))
     cu = sh.simplify(sh.union_all([L['cu'], lay['light'].intersection(safe)]), 0.003, preserve_topology=True)
     cu = sh.union_all([cu, L['op'].buffer(R['cu_over_open'] + 0.0025, quad_segs=3)]).intersection(safe)
+    if not bare.is_empty:                                         # bare openings: no copper anywhere near
+        cu = cu.difference(bare.buffer(R['cu_to_bare'] + 0.006, quad_segs=8))   # margin: GEOS buffers simplify ~1%
+        L['op'] = sh.union_all([L['op'], bare])
     L['cu'] = S.clean(cu, 0.003)
     rep, bad = rules.check(job, B, side, L)
     nv = {k: int(sh.get_num_coordinates(o)) for k, o in L.items()}
     for k, n in nv.items():
         if n > 250000:
             bad.append(f'{side} {k}: {n} vertices - above ~250k the editor can run out of memory exporting Gerber; simplify first')
+    thin = rules.thin_stats(job, B, side, L)
+    notes = []
+    if 'enig' in str(job.palette.get('finish', 'enig')) and thin['gold_pct'] > R['enig_warn_pct']:
+        notes.append(f'{side}: gold (ENIG) covers {thin["gold_pct"]}% of the side, above {R["enig_warn_pct"]}% - '
+                     'large ENIG areas on art boards may be refused or cost more; confirm with the fab')
     out = dict(tag=job.tag, side=side, template=str(tpl.dir.name), fields=tpl.fields, figure=finfo, elements=einfo,
-               vertices=nv, layers=rep, thin=rules.thin_stats(job, B, side, L), failures=bad, seconds=round(time.time() - t0, 1))
+               vertices=nv, layers=rep, thin=thin, notes=notes, failures=bad, seconds=round(time.time() - t0, 1))
     return L, out, W
 
 
@@ -605,6 +622,9 @@ def build(job, sides, with_figure=True):
         job.p('layers', f'{job.tag}-{s}-check.json').write_text(json.dumps(out, indent=1, default=str, ensure_ascii=False), encoding='utf8')
         print(s, 'vertices', out['vertices'], 'figure', out['figure'], f'{out["seconds"]}s', flush=True)
         print(s, 'gaps', {k: {g: out['layers'][k][g] for g in ('edge_gap_mm', 'cutout_gap_mm', 'keepout_gap_mm')} for k in ('cu', 'op', 'si')})
+        print(s, 'gold', f'{out["thin"]["gold_pct"]}%', 'bare', f'{out["thin"]["bare_mm2"]} mm2', flush=True)
+        for n in out['notes']:
+            print('NOTE', n)
         fails += out['failures']
         outs[s] = (L, W)
     return B, tpl, outs, fails

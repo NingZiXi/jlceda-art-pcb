@@ -11,8 +11,17 @@
 | `keepout` | 0.40 | 图案到受保护图元（二维码留位等）和手工 keepouts | 留位里以后要印别的东西 |
 | `cu_over_open` | 0.06 | 铜比开窗每边大多少 | 开窗下面没有铜就镀不上金，露出的是基材 |
 | `silk_to_open` | 0.003 | 丝印到开窗的间隙 | 0.003 = 贴合（系列板的观感，白色紧挨金色，没有黑圈）；0.08 是保守生产值 |
+| `cu_to_bare` | 0.08 | 铜到"基材色"开窗的距离 | 基材色开窗下面不能有铜，否则边上会露出一圈金；0.08 留给阻焊对位误差 |
 
-`build` 之后 `layers/{TAG}-{side}-check.json` 里是每层实测值，以及 `open_without_copper_mm2`、`silk_over_open_mm2`（都应为 0）。不满足时 `build` 以非零退出。
+`build` 之后 `layers/{TAG}-{side}-check.json` 里是每层实测值，以及 `open_without_copper_mm2`（金色开窗下缺铜的面积）、`silk_over_open_mm2`（都应为 0）和 `bare_mm2`（有意露出的基材色面积）。不满足时 `build` 以非零退出。
+
+开窗分两种，检查时按"碰不碰铜"区分：
+- **金色开窗**：整块都要有铜垫着，铜外扩 `cu_over_open`。
+- **基材色开窗**：和任何铜都至少隔 `cu_to_bare`。
+
+金色开窗和基材色开窗之间至少留 `cu_over_open + cu_to_bare` 的阻焊。
+
+沉金提醒：金色超过一面面积的 `enig_warn_pct`（默认 20%）时，`build` 打印 NOTE。这不算失败，但要转告用户向板厂确认。
 
 ## 工艺下限（只在 production 模式改图，在 fine 模式只统计）
 
@@ -26,15 +35,20 @@
 
 ## 预览配色
 
-`"process"` 选一种，或直接给一个颜色字典 `{mask_fr4, mask_cu, silk, metal}`：
+`"process"` 写成 `阻焊-表面处理-丝印`，例如 `blue-enig-white`、`red-osp-white`。也可以直接给颜色字典 `{mask_fr4, mask_cu, silk, metal, fr4}`。
 
-| 名称 | 说明 |
+| 部分 | 可选 |
 |---|---|
-| `black-enig-white` | 哑光黑阻焊 + 沉金 + 白丝印 |
-| `yellow-enig-white` | 黄色阻焊 + 沉金 + 白丝印 |
-| `blue-enig-white` / `green-enig-white` | 蓝 / 绿阻焊（pass-blue 用蓝色）|
-| `white-enig-black` | 白阻焊 + 黑丝印 |
-| `black-hasl-white` | 黑阻焊 + 喷锡（银色）|
+| 阻焊 | `black` `yellow` `blue` `green` `white` `red` `purple` |
+| 表面处理 | `enig` 沉金、`hasl` 喷锡（银色）、`osp`（玫瑰金色，#F0AA93）|
+| 丝印 | `white` `black` |
+| 基材色 `fr4` | 阻焊开窗不放铜时露出的板材颜色，黄绿 #99BB77 |
+
+数值来源：
+- 黑、黄、蓝、绿、白阻焊按做过的成品校过。
+- 红、紫阻焊，OSP 和基材色取自 PCB_lightgraph 的默认值。第一次用这些颜色下单时，拿实物对一下，再回来修正 `scripts/artpcb/cfg.py`。
+
+`preview --flat` 关掉抗锯齿，画面里只有成品上真实存在的几种颜色，方便检查分色有没有出错。
 
 `mask_cu` 比 `mask_fr4` 略亮：阻焊下面有铜的地方实物颜色确实浅一点，黑色阻焊上不明显，黄色蓝色上很明显。
 

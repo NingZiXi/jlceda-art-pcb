@@ -20,23 +20,51 @@ RULES = dict(
     cu_edge=0.32,        # copper / mask opening to board outline and cut-outs
     silk_edge=0.20,      # silkscreen to board outline and cut-outs
     keepout=0.40,        # artwork to protected primitives (QR placeholder, ...) and config keep-outs
-    cu_over_open=0.06,   # copper extends this far beyond every mask opening
+    cu_over_open=0.06,   # copper extends this far beyond every gold mask opening
+    cu_to_bare=0.08,     # copper kept this far from a bare opening (no copper: the laminate shows) - mask registration
     silk_to_open=0.003,  # silk <-> opening gap.  0.003 = touching (series look); 0.08 = safe production value
     cu_min=0.10, cu_target=0.14,
     silk_min=0.15, silk_target=0.17,
     open_min=0.12, open_target=0.16,
     simplify=0.003,
+    enig_warn_pct=20,    # gold area above this % of one side -> a note (PCB_lightgraph's rule of thumb for ENIG art boards; confirm with the fab)
 )
 
-# simulated finished-board colours: mask over bare laminate, mask over copper, silk ink, plated opening
+# simulated finished-board colours.  A process name is "<mask>-<finish>-<silk>", e.g. blue-enig-white, red-osp-white.
+#   mask:   (mask over bare laminate, mask over copper)     finish: plated opening     silk: ink
+#   fr4:    a mask opening with no copper - the laminate itself shows (the "bare" tone)
+# Red / purple masks, OSP and the laminate colour follow PCB_lightgraph's defaults (tomatorigid, MIT); the others were
+# matched to finished boards.
+MASKS = {
+    'black': ((34, 34, 36), (42, 42, 44)),
+    'yellow': ((200, 157, 30), (238, 198, 50)),
+    'blue': ((14, 42, 120), (32, 78, 168)),
+    'green': ((16, 78, 44), (34, 112, 62)),
+    'white': ((232, 232, 226), (244, 244, 240)),
+    'red': ((128, 14, 18), (170, 34, 34)),
+    'purple': ((40, 12, 52), (70, 30, 90)),
+}
+FINISHES = {'enig': (218, 182, 98), 'hasl': (196, 198, 202), 'osp': (240, 170, 147)}
+SILKS = {'white': (242, 242, 240), 'black': (28, 28, 30)}
+FR4 = (153, 187, 119)
+# finished boards whose colours were measured differ slightly from the generic table: keep them exact
 PALETTES = {
     'black-enig-white': dict(mask_fr4=(34, 34, 36), mask_cu=(42, 42, 44), silk=(242, 241, 236), metal=(222, 186, 92)),
     'yellow-enig-white': dict(mask_fr4=(200, 157, 30), mask_cu=(238, 198, 50), silk=(244, 242, 234), metal=(216, 186, 112)),
-    'blue-enig-white': dict(mask_fr4=(14, 42, 120), mask_cu=(32, 78, 168), silk=(242, 242, 240), metal=(218, 182, 98)),
-    'green-enig-white': dict(mask_fr4=(16, 78, 44), mask_cu=(34, 112, 62), silk=(242, 242, 240), metal=(218, 182, 98)),
-    'white-enig-black': dict(mask_fr4=(232, 232, 226), mask_cu=(244, 244, 240), silk=(28, 28, 30), metal=(218, 182, 98)),
     'black-hasl-white': dict(mask_fr4=(34, 34, 36), mask_cu=(42, 42, 44), silk=(242, 241, 236), metal=(196, 198, 202)),
 }
+
+
+def palette(name):
+    """process name -> colour dict (mask_fr4, mask_cu, silk, metal, fr4, finish)."""
+    try:
+        mk, fi, si = name.split('-')
+        base = dict(mask_fr4=MASKS[mk][0], mask_cu=MASKS[mk][1], silk=SILKS[si], metal=FINISHES[fi])
+    except (ValueError, KeyError):
+        raise SystemExit(f'unknown process {name!r}: use <mask>-<finish>-<silk> with mask {sorted(MASKS)}, '
+                         f'finish {sorted(FINISHES)}, silk {sorted(SILKS)}, or give a colour dict')
+    return dict(base, **PALETTES.get(name, {}), fr4=FR4, finish=fi)
+
 
 DEFAULT = dict(
     eda=dict(cli='', session='', project='', pcb='', projectName=''),
@@ -98,10 +126,8 @@ class Job:
     def palette(self):
         pr = self.c['process']
         if isinstance(pr, dict):
-            return pr
-        if pr not in PALETTES:
-            raise SystemExit(f'unknown process {pr!r}; choose one of {sorted(PALETTES)} or give a colour dict')
-        return PALETTES[pr]
+            return dict(dict(fr4=FR4, finish='enig'), **pr)
+        return palette(pr)
 
     def save(self, **updates):
         """write changed top-level keys back to artpcb.json (keeps everything the user wrote)."""

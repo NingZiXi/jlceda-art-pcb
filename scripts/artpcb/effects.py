@@ -6,12 +6,15 @@ classes 1 light / 2 white / 3 gold, dark = none) before they are contoured, so t
 see them like any other artwork.  Both are off unless the side's "figure" settings name them:
 
   "halftone": {"pitch": 0.5, "angle": 30, "lo": 0.12, "hi": 0.88, "bands": ["dark-light", "light-white"],
-               "dist": 45, "open": 0.5, "min_dot": null, "shape": "round"}
+               "dist": 45, "open": 0.5, "min_dot": null, "shape": "round", "arrangement": "grid", "variation": 0,
+               "exclude": []}
       Pixels whose colour lies between two tone colours (on the dark -> light -> white line of the template's prompt
       colours, within "dist" RGB units of it) and is a real mixture (fraction between lo and hi) are drawn as a dot
       screen of the two tones instead of being snapped to one.  Thin strips (anti-aliased edges) narrower than "open" x
-      pitch are left alone, so sharp drawing stays sharp.  Gold is never screened.  Dots smaller than the process
-      minimum (silk_min for white dots, cu_min for light dots) are dropped, holes smaller than it are filled.
+      pitch are left alone, so sharp drawing stays sharp.  Gold and bare are never screened.  Dots smaller than the
+      process minimum (silk_min for white dots, cu_min for light dots) are dropped, holes smaller than it are filled.
+      shape round | square | irregular (wobbly edge, hand-printed look); arrangement grid | staggered (hexagonal);
+      variation 0..1: random dot size spread; exclude: boxes [x0, y0, x1, y1] in mm (view of the side) kept flat.
   "edges":    {"w": 0.15, "low": 40, "high": 90, "sigma": 0.7, "min_len": 1.5, "on": null, "method": "dark-side"}
       Brightness steps of the picture drawn as gold lines w mm wide, grown into the darker side only (white is never covered).  "dark-side" marks one line on the darker side
       of each step, so a thin dark ink line becomes one gold line; "canny" is PCB_lightgraph's Canny (two lines
@@ -65,43 +68,94 @@ def _band_fraction(rgb, A, a, b):
     return f, np.sqrt((r * r).sum(-1))
 
 
-def _screen(fa, yy_mm, xx_mm, pitch, angle, rmin_on, rmin_off, shape='round'):
-    """coverage (0..1, anti-aliased) of the upper tone for a dot screen of local fraction fa."""
-    t = np.deg2rad(angle)
-    u = (xx_mm * np.cos(t) + yy_mm * np.sin(t)) / pitch
-    v = (-xx_mm * np.sin(t) + yy_mm * np.cos(t)) / pitch
-    du, dv = u - np.round(u), v - np.round(v)                    # to the cell centre (cell units)
-    eu, ev = u - np.floor(u) - .5, v - np.floor(v) - .5           # to the cell corner
-    if shape == 'square':
-        dc = np.maximum(abs(du), abs(dv)); dk = np.maximum(abs(eu), abs(ev))
-        k_on = np.sqrt(fa) / 2; k_off = np.sqrt(1 - fa) / 2
+def _hash(i, j, seed):
+    x = np.sin(i * 12.9898 + j * 78.233 + seed * 37.719) * 43758.5453
+    return x - np.floor(x)
+
+
+LATTICE = {   # cell basis (cell units), hole offsets, cell area
+    'grid': (np.array([1.0, 0.0]), np.array([0.0, 1.0]), [np.array([0.5, 0.5])], 1.0),
+    'staggered': (np.array([1.0, 0.0]), np.array([0.5, np.sqrt(3) / 2]),
+                  [np.array([0.5, np.sqrt(3) / 6]), np.array([1.0, np.sqrt(3) / 3])], np.sqrt(3) / 2),
+}
+
+
+def _nearest(u, v, a, b, off=(0.0, 0.0)):
+    """nearest lattice point i*a + j*b + off to (u, v): distance vector and indices."""
+    pu, pv = u - off[0], v - off[1]
+    j0 = np.round(pv / b[1]); i0 = np.round(pu - b[0] * j0)
+    best = None
+    for di in (-1, 0, 1):
+        for dj in (-1, 0, 1):
+            i, j = i0 + di, j0 + dj
+            du, dv = pu - (i * a[0] + j * b[0]), pv - (i * a[1] + j * b[1])
+            d2 = du * du + dv * dv
+            if best is None:
+                best = [d2, du, dv, i, j]
+            else:
+                m = d2 < best[0]
+                for q, val in enumerate((d2, du, dv, i, j)):
+                    best[q] = np.where(m, val, best[q])
+    return best[1], best[2], best[3], best[4]
+
+
+def _spot(du, dv, i, j, k, seed, hp):
+    """coverage of a spot of radius k (cell units) at offset (du, dv), with size variation and an irregular edge."""
+    if hp['variation']:
+        k = k * (1 + hp['variation'] * (_hash(i, j, seed) - .5))
+    if hp['shape'] == 'square':
+        d = np.maximum(abs(du), abs(dv)); k = k * np.sqrt(np.pi) / 2      # same area as the round spot
     else:
-        dc = np.hypot(du, dv); dk = np.hypot(eu, ev)
-        k_on = np.sqrt(fa / np.pi); k_off = np.sqrt((1 - fa) / np.pi)
-    px = pitch * PPM                                              # cell size in grid px
-    small = fa <= .5
-    r_on = np.where(k_on * pitch < rmin_on, -1.0, k_on)           # dot too small: no dot
-    on = np.clip((r_on - dc) * px + .5, 0, 1)                     # upper-tone dot at the centre
-    r_off = np.where(k_off * pitch < rmin_off, -1.0, k_off)       # hole too small: filled
-    off = 1 - np.clip((r_off - dk) * px + .5, 0, 1)               # lower-tone hole at the corner
-    return np.where(small, on, off)
+        d = np.hypot(du, dv)
+        if hp['shape'] == 'irregular':
+            th = np.arctan2(dv, du)
+            d = d / (1 + 0.22 * np.sin(3 * th + 6.283 * _hash(i, j, seed + 1)) + 0.12 * np.sin(5 * th + 6.283 * _hash(i, j, seed + 2)))
+    return k, d
+
+
+def _screen(fa, ymm, xmm, hp, rmin_on, rmin_off):
+    """coverage (0..1, anti-aliased) of the upper tone for a dot screen of local fraction fa (1-D arrays)."""
+    pitch = hp['pitch']
+    a, b, holes, area = LATTICE[hp['arrangement']]
+    t = np.deg2rad(hp['angle'])
+    u = (xmm * np.cos(t) + ymm * np.sin(t)) / pitch
+    v = (-xmm * np.sin(t) + ymm * np.cos(t)) / pitch
+    px = pitch * PPM
+    # upper-tone dots (fa <= 0.5)
+    du, dv, i, j = _nearest(u, v, a, b)
+    k = np.sqrt(fa * area / np.pi)
+    k, d = _spot(du, dv, i, j, k, 1, hp)
+    on = np.where(k * pitch < rmin_on, 0.0, np.clip((k - d) * px + .5, 0, 1))
+    # lower-tone holes (fa > 0.5)
+    kh = np.sqrt((1 - fa) * area / (len(holes) * np.pi))
+    off = np.zeros_like(fa)
+    for n, o in enumerate(holes):
+        du, dv, i, j = _nearest(u, v, a, b, o)
+        kk, d = _spot(du, dv, i, j, kh, 7 + n, hp)
+        off = np.maximum(off, np.where(kk * pitch < rmin_off, 0.0, np.clip((kk - d) * px + .5, 0, 1)))
+    return np.where(fa <= .5, on, 1 - off)
 
 
 def halftone(F, rgba, cls_src, M, tones, cfg, rules):
     hp = {**dict(pitch=0.5, angle=30, lo=0.12, hi=0.88, bands=['dark-light', 'light-white'], dist=45, open=0.5,
-                 min_dot=None, shape='round'), **cfg}
+                 min_dot=None, shape='round', arrangement='grid', variation=0.0, exclude=[]), **cfg}
+    if hp['arrangement'] not in LATTICE or hp['shape'] not in ('round', 'square', 'irregular'):
+        raise SystemExit(f'halftone: arrangement {sorted(LATTICE)}, shape round | square | irregular')
     A = _anchors(tones)
     rgb = nd.gaussian_filter(rgba[..., :3].astype('f'), (0.6, 0.6, 0))
     solid = rgba[..., 3] >= 128 if rgba.shape[-1] == 4 else np.ones(rgb.shape[:2], bool)
     win, yy, xx, inside = _grid(F, M, rgb.shape)
     ymm = (np.arange(win[0].start, win[0].stop) + .5)[:, None] / PPM + 0 * xx
     xmm = (np.arange(win[1].start, win[1].stop) + .5)[None, :] / PPM + 0 * yy
+    free = inside.copy()
+    for x0, y0, x1, y1 in hp['exclude']:                                  # boxes (mm) kept flat, e.g. eyes
+        free &= ~((xmm >= x0) & (xmm <= x1) & (ymm >= y0) & (ymm <= y1))
     taken = np.zeros(yy.shape, bool)
     info = {}
     for band in hp['bands']:
         a, b = band.split('-')
         f, dist = _band_fraction(rgb, A, a, b)
-        R = (f > hp['lo']) & (f < hp['hi']) & (dist < hp['dist']) & (cls_src != 3) & solid
+        R = (f > hp['lo']) & (f < hp['hi']) & (dist < hp['dist']) & (cls_src < 3) & solid
         rad = max(1, int(round(hp['open'] * hp['pitch'] * M.ax / 2)))
         st = np.hypot(*np.mgrid[-rad:rad + 1, -rad:rad + 1]) <= rad
         R = nd.binary_opening(R, st)
@@ -111,21 +165,17 @@ def halftone(F, rgba, cls_src, M, tones, cfg, rules):
         s = hp['pitch'] * M.ax * 0.5                              # cell-average the fraction inside the region
         num, den = nd.gaussian_filter(f * R, s), nd.gaussian_filter(R.astype('f'), s)
         fa_src = np.where(den > 1e-3, num / np.maximum(den, 1e-3), 0)
-        Rg = (_sample(R.astype('f'), yy, xx, 0) > .5) & inside & ~taken
-        fa = np.clip(_sample(fa_src, yy, xx, 1), 0, 1)
-        upper_is_white = b == 'white'
-        rmin_on = (hp['min_dot'] or (rules['silk_min'] if upper_is_white else rules['cu_min'])) / 2
-        rmin_off = (hp['min_dot'] or (rules['silk_min'] if upper_is_white else rules['cu_min'])) / 2
-        cov = _screen(fa, ymm, xmm, hp['pitch'], hp['angle'], rmin_on, rmin_off, hp['shape'])
-        lower = {'dark': None, 'light': 1, 'white': 2}
-        for k in (1, 2, 3):
+        Rg = (_sample(R.astype('f'), yy, xx, 0) > .5) & free & ~taken
+        if not Rg.any():
+            info[band] = 0.0
+            continue
+        fa = np.clip(nd.map_coordinates(fa_src, [yy[Rg], xx[Rg]], order=1, mode='nearest'), 0, 1)
+        dmin = hp['min_dot'] or (rules['silk_min'] if b == 'white' else rules['cu_min'])
+        cov = _screen(fa, ymm[Rg], xmm[Rg], hp, dmin / 2, dmin / 2)
+        cls_of = {'dark': None, 'light': 1, 'white': 2}
+        for k in (1, 2, 3, 4):
             blk = F[k][win]
-            val = np.zeros_like(blk)
-            if lower[b] == k:
-                val = cov
-            elif lower[a] == k:
-                val = 1 - cov
-            blk[Rg] = val[Rg]
+            blk[Rg] = cov if cls_of[b] == k else (1 - cov) if cls_of[a] == k else 0.0
         taken |= Rg
         info[band] = round(float(Rg.sum()) / PPM ** 2, 1)
     return F, {'halftone_mm2': info}
@@ -177,7 +227,7 @@ def edges(F, rgba, cls_src, M, tones, cfg, rules):
     E = (canny if ep['method'] == 'canny' else dark_side)(L, ep['low'], ep['high'], ep['sigma'])
     if rgba.shape[-1] == 4:
         E &= rgba[..., 3] >= 128
-    E &= cls_src != 3
+    E &= cls_src < 3
     if ep['on']:
         ok = [ORDER.index(t) for t in ep['on']]
         c = cls_src.astype(int)
@@ -193,7 +243,7 @@ def edges(F, rgba, cls_src, M, tones, cfg, rules):
     k = max(1, int(round(ep['w'] * M.ax)))
     disk = np.hypot(*np.mgrid[-k:k + 1, -k:k + 1]) <= k
     dark = nd.grey_dilation(L, footprint=disk) - L >= ep['low']      # within w of a brighter pixel
-    Ew = nd.binary_dilation(E, disk, iterations=1) & dark & (cls_src != 3)
+    Ew = nd.binary_dilation(E, disk, iterations=1) & dark & (cls_src < 3)
     Ew = nd.gaussian_filter(Ew.astype('f'), 0.7)                     # smoother outline, fewer vertices later
     win, yy, xx, inside = _grid(F, M, E.shape)
     cov = np.clip((_sample(Ew, yy, xx, 1) - .5) * 3 + .5, 0, 1) * inside
@@ -205,7 +255,7 @@ def edges(F, rgba, cls_src, M, tones, cfg, rules):
         return F, {'edge_mm': 0.0}
     cov = np.minimum(cov, 1 - nd.maximum_filter(F[2][win], 3))    # white stays white, 0.02 mm apart (fewer vertices later)
     F[3][win] = np.maximum(F[3][win], cov)
-    for k_ in (1, 2):
+    for k_ in (1, 2, 4):
         F[k_][win] = F[k_][win] * (1 - cov)
     return F, {'edge_mm': round(float(E.sum()) / M.ax, 1)}
 

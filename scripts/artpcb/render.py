@@ -1,6 +1,7 @@
 """Previews that simulate the finished board: mask over laminate, slightly lighter mask over copper, plated
-openings, silk ink on top, protected primitives (QR placeholder) in silk colour.  Copper is never painted as
-"black print": every colour comes from the layer stack of the chosen process.
+openings, openings with no copper (the laminate itself), silk ink on top, protected primitives (QR placeholder) in
+silk colour.  Copper is never painted as "black print": every colour comes from the layer stack of the chosen process.
+flat=True: no anti-aliasing - every pixel is one of the finished colours, for checking the colour separation.
 """
 import numpy as np, shapely as sh, fitz
 from PIL import Image, ImageDraw, ImageFont
@@ -40,21 +41,23 @@ def mask(g, box, px):
     return a
 
 
-def compose(job, B, side, L, box=None, px=40):
+def compose(job, B, side, L, box=None, px=40, flat=False):
     """simulated finished board (view of `side`), optionally only the mm box."""
     pal = job.palette
     box = box or (0, 0, B.W, B.H)
-    b = mask(B.board(side).difference(B.cuts(side)), box, px)[..., None]
-    c, o, s = (mask(L[k], box, px)[..., None] for k in ('cu', 'op', 'si'))
+    m = (lambda g: (mask(g, box, px) >= .5).astype('f')[..., None]) if flat else (lambda g: mask(g, box, px)[..., None])
+    b = m(B.board(side).difference(B.cuts(side)))
+    c, o, s = (m(L[k]) for k in ('cu', 'op', 'si'))
     img = np.ones(b.shape[:2] + (3,)) * BG
     base = np.array(pal['mask_fr4']) * (1 - c) + np.array(pal['mask_cu']) * c
     img = img * (1 - b) + base * b
-    img = img * (1 - o) + np.array(pal['metal']) * o
+    opening = np.array(pal['metal']) * c + np.array(pal.get('fr4', (153, 187, 119))) * (1 - c)   # no copper: laminate
+    img = img * (1 - o) + opening * o
     img = img * (1 - s) + np.array(pal['silk']) * s
     for p in B.protected:                           # existing fills are part of the finished look
         if p['side'] == side:
             layer_col = pal['silk'] if p['layer'] in (3, 4) else pal['metal'] if p['layer'] in (5, 6) else pal['mask_cu']
-            q = mask(B.view(side, p['geom_F']), box, px)[..., None]
+            q = m(B.view(side, p['geom_F']))
             img = img * (1 - q) + np.array(layer_col) * q
     return Image.fromarray(np.clip(img, 0, 255).astype('u1'))
 

@@ -16,19 +16,21 @@ import json, re
 from pathlib import Path
 
 ELEMENT_TYPES = {'border', 'rect', 'poly', 'line', 'xmark', 'hatch', 'barcode', 'text', 'target', 'circle', 'wkb', 'qr_frame', 'trace', 'bus'}
-TONES = {'light', 'white', 'gold', 'dark'}
+TONES = {'light', 'white', 'gold', 'bare', 'dark'}
 
 # colour prototypes for the figure classification (four tones).  "mid" (dark/light) and "pale" (light/white) are the two
 # transition colours of the prompt: drawn as halftone dots when the figure has "halftone", else merged into light.
+# "bare" is the laminate colour (mask opened, no copper) - optional in the prompt, a fifth finished colour.
 # Copy one into a new template and adjust it to the prompt colours of that template.
 TONES_BLUE = {
     "prompt": {"深蓝(底色)": "#0A1D37", "中蓝(过渡)": "#235B91", "浅蓝": "#4F92D7", "淡蓝(过渡)": "#A5C8EB",
-               "白": "#FAFDFD", "金": "#C8A046"},
+               "白": "#FAFDFD", "金": "#C8A046", "基材黄绿(可选)": "#99BB77"},
     "rgb": {"dark": [[10, 29, 55], [5, 37, 79], [35, 64, 97], [20, 45, 80], [14, 42, 120]],
             "mid": [[35, 91, 145], [33, 91, 146], [45, 100, 160]],
             "light": [[79, 146, 215], [77, 144, 214], [100, 160, 225]],
             "pale": [[165, 200, 235]],
             "white": [[250, 253, 253], [235, 240, 242]],
+            "bare": [[153, 187, 119]],
             "gold": [[200, 160, 70], [218, 182, 98]]},
     "merge": {"mid": "light", "pale": "light"},
     "gold_rule": True,
