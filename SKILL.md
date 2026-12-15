@@ -96,6 +96,14 @@ python artpcb.py new-template --name <新名字> --like pass-blue               
 - 正反面各给一段完整的、可以直接复制的提示词，负面提示放在每段末尾。
 - 分辨率是细节的上限：正面最好每毫米 25 像素以上（42 mm 宽 → 1000 px 以上），不够就让用户先放大。
 
+拿到图先体检，几秒钟就有结果，不合格就直接让生图模型重画，不用等构建：
+
+```bash
+python artpcb.py check-art --job J      # 分辨率、偏离提示词配色的面积、小碎块、基材色、文字会盖住哪些画面细节、配置拼写
+```
+
+`WARN` 行写明要让生图模型怎么改（加大分辨率、只用平涂纯色、清掉噪点）或者哪段文字压在画面细节上。`artpcb.json` 里写错的键名（例如 `pich`）也在这里和 `build` 时报出来，否则会被悄悄忽略。
+
 ### 2. 建任务、出预览
 
 ```bash
@@ -107,13 +115,19 @@ python artpcb.py build --job J --tag A                           # 立绘 → �
 python artpcb.py preview --job J --tags A                        # 模拟成品
 python artpcb.py preview --job J --tags A,B --crop front:脸:10,30,30,45
 python artpcb.py preview --job J --tags A --flat                 # 核色：不抗锯齿，每个像素都是成品上真实存在的颜色
+python artpcb.py preview --job J --tags A --marks                # 标记图：红 = 白色丝印细于下限，橙 = 开窗细于下限，
+                                                                 #   青 = 开窗之间的阻焊桥太窄，紫 = 被装饰盖住的人物（标元素 id）
 ```
+
+`build` 会把描好的人物缓存在任务的 `cache/` 里：只改文字、装饰、元素参数时，第二次构建跳过描图（正面从约 1 分钟降到十几秒）。立绘、人物参数、分色或技能代码一改就自动重描；要强制重描加 `--fresh`。
+
+文字元素盖住较多人物细节时，`build` 会出 NOTE（例如"text quote1 hides 21 mm2 of the figure"）。出 NOTE 就打开 `--marks` 看紫色区域：压在脸或手上就用 `elements.set` 挪开文字，压在衣摆、背景上通常没关系。模板固定装饰盖住的部分只写进 `check.json` 的 `occlusion`，不出 NOTE。
 
 `build` 每面会打印金色占比和基材色面积。沉金超过 `enig_warn_pct`（默认 20%）会出一条 NOTE：大面积沉金的艺术板可能被拒单或加价，提醒用户向板厂确认。这个 20% 是 PCB_lightgraph 作者的经验值，不是嘉立创公布的规则。
 
 第一版满意后，问用户要不要试金属描边。要试就换一个 `--tag`，在 `figure.{side}.edges` 里打开，脸部加 `exclude`，再出 `--tags A,B` 对比图。
 
-`build` 打印每面顶点数、到板框 / 槽 / 留位的实测间距；硬规则不满足会以非零退出，**不要绕过去**，查原因。
+`build` 打印每面顶点数、到板框 / 槽 / 留位的实测间距；硬规则不满足会以非零退出，**不要绕过去**，查原因。`check.json` 的 `stage_seconds` 记录每一步耗时，构建变慢时先看这里。
 
 自己先看放大图再发给用户，重点看脸、眼睛、手、文字有没有被装饰压住。改参数时换一个 `--tag`，用 `--tags A,B` 并排对比，不要覆盖上一版。用户的审美意见优先于任何指标。文案（尤其是自己编的句子）要和用户核对。
 
@@ -153,6 +167,17 @@ python artpcb.py package --job J --tag A
 ```
 
 导出在线工程（.epcb2 / .epro2），确认里面是新图元，把预览、检查记录、Gerber、原图打成一个 zip。交付物必须对应板上最终状态；板子后来又改了就要重出。
+
+## 改技能本身之后
+
+改了 `scripts/` 或模板之后，先跑回归测试再交付：
+
+```bash
+python artpcb.py selftest            # 用合成测试图（tests/make_art.py，不涉及任何版权图）跑全流程，对比 tests/golden.json，约 1-2 分钟
+python artpcb.py selftest --update   # 有意改变输出时更新基线，并在提交说明里写清原因
+```
+
+它检查硬规则、各层面积和顶点数、网点和基材色面积、预览 / 标记图 / 体检能否运行、第二次构建是否命中缓存。`FAIL` 时先查原因，不要直接 `--update`。
 
 ## 向用户汇报
 

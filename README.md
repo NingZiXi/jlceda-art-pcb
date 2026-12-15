@@ -16,3 +16,9 @@ pip install vtracer shapely numpy scipy pillow contourpy pymupdf matplotlib
 ```
 
 需要嘉立创EDA专业版桌面客户端 4.1.70 以上（带 `lceda-pro` 命令行）。
+
+## 自测
+
+```bash
+python scripts/artpcb.py selftest     # 合成测试图跑全流程，对比 tests/golden.json
+```

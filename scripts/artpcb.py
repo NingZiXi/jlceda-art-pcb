@@ -7,13 +7,19 @@
   template  [--name NAME] [--job J]  preview a template with no figure (job fields are used when --job is given)
   init      --template NAME          new job folder for one board; then put the two figure pictures in art/
   snapshot  --cli EXE --session ID   read the live board (read-only): ids, outline, cut-outs, fills, images
-  build     [front back] [--tag T]   figure -> 4 tones -> vtracer; decoration drawn by the template; process rules
+  check-art [front back]            look at the figure pictures before building: resolution, off-palette colours,
+                                     noise, laminate colour, what the decoration will cover (seconds, no tracing)
+  build     [front back] [--tag T] [--fresh]   figure -> tones -> vtracer; decoration drawn by the template; process
+                                     rules.  The traced figure is cached in cache/ (--fresh: trace again)
   preview   [--tags A,B] [--crop side:name:x0,y0,x1,y1 ...] [--px N] [--out FILE] [--flat]   simulated finished colours
-                                     (--flat: no anti-aliasing, only the finished colours - for checking the separation)
+                                     (--flat: no anti-aliasing, only the finished colours - for checking the separation;
+                                      --marks: red/orange/cyan = finer than the fab can promise, magenta = figure hidden
+                                      under a decoration element, labelled with its id)
   install   --dry-run | --apply      replace the 6 artwork image primitives (one command group, rollback on failure)
   verify    [--no-export]            export Gerber from the live board and compare with the local layers
   drc                                ask the editor for a DRC verdict (often inconclusive - report honestly)
   package   [--name NAME]            export the live project and zip previews + checks + Gerber + sources
+  selftest  [--update] [--keep]      build synthetic pictures and compare with tests/golden.json (run after every change)
 
 Every command that reads or writes the board works on the PCB of the snapshot only and never creates a
 project, board or PCB.  `install --apply` is the only command that changes the board.
@@ -26,18 +32,24 @@ from artpcb.cfg import Job, ART_LAYERS
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('cmd', choices=['templates', 'new-template', 'init', 'template', 'snapshot', 'build', 'preview', 'install', 'verify', 'drc', 'package'])
+    ap.add_argument('cmd', choices=['templates', 'new-template', 'init', 'template', 'snapshot', 'check-art', 'build', 'preview', 'install', 'verify', 'drc', 'package',
+                                    'selftest'])
     ap.add_argument('sides', nargs='*')
     ap.add_argument('--job', default='.')
     ap.add_argument('--cli'); ap.add_argument('--session')
     ap.add_argument('--tag'); ap.add_argument('--tags')
     ap.add_argument('--crop', action='append', default=[])
     ap.add_argument('--px', type=int); ap.add_argument('--out'); ap.add_argument('--name')
-    ap.add_argument('--flat', action='store_true')
+    ap.add_argument('--flat', action='store_true'); ap.add_argument('--marks', action='store_true')
+    ap.add_argument('--fresh', action='store_true')
     ap.add_argument('--dry-run', action='store_true'); ap.add_argument('--apply', action='store_true')
     ap.add_argument('--no-export', action='store_true')
     ap.add_argument('--template'); ap.add_argument('--like')
+    ap.add_argument('--update', action='store_true'); ap.add_argument('--keep', action='store_true')
     a = ap.parse_args()
+    if a.cmd == 'selftest':
+        from artpcb import selftest
+        sys.exit(selftest.run(update=a.update, keep=a.keep))
     sides = [s for s in a.sides if s in ('front', 'back')] or ['front', 'back']
     if a.cmd == 'templates':
         from artpcb import template
@@ -124,7 +136,11 @@ def main():
     if B.from_template and a.cmd in ('install', 'verify', 'drc', 'package'):
         sys.exit('no snapshot of a real board yet - run `snapshot` on the target PCB first')
 
+    if a.cmd == 'check-art':
+        from artpcb import artcheck
+        sys.exit(artcheck.run(job, B, tpl, sides))
     if a.cmd == 'build':
+        job.fresh = a.fresh
         B, tpl, outs, fails = template.build(job, sides)
         if fails:
             print('HARD RULE FAILURES:\n  ' + '\n  '.join(fails)); sys.exit(2)
@@ -137,11 +153,22 @@ def main():
         px = a.px or (110 if a.crop else 40)
         for c in (a.crop or [f'{sd}:{sd}:0,0,{B.W},{B.H}' for sd in sides]):
             side, name, box = c.split(':'); box = tuple(float(v) for v in box.split(','))
+            if a.marks:
+                import shapely as _sh
+
+                def hid(t):
+                    hp = job.p('layers', f'{t}-{side}-hidden.json')
+                    return {i: _sh.from_wkb(bytes.fromhex(v)) for i, v in json.loads(hp.read_text()).items()} if hp.exists() else {}
+                rows.append([(f'{t} · {name} · 标记', render.marks(job, B, side, rules.load(job, side, t), hid(t), box, px)) for t in tags])
+                continue
             rows.append([(f'{t} · {name} · 模拟成品', render.compose(job, B, side, rules.load(job, side, t), box, px, a.flat)) for t in tags])
         if not a.crop:
             rows = [sum(rows, [])]
-        out = Path(a.out) if a.out else job.p('out', f'preview-{"-".join(tags)}{"-detail" if a.crop else ""}{"-flat" if a.flat else ""}.png')
+        out = Path(a.out) if a.out else job.p('out', f'preview-{"-".join(tags)}{"-detail" if a.crop else ""}{"-flat" if a.flat else ""}{"-marks" if a.marks else ""}.png')
         print(out, render.sheet(rows, out))
+        if a.marks:
+            print('marks: red = white (silk) thinner than silk_min, orange = gold/bare opening thinner than open_min, '
+                  'cyan = dark mask web narrower than cu_min, magenta = figure hidden under a decoration element (labelled)')
 
     elif a.cmd in ('install', 'verify', 'drc', 'package'):
         from artpcb.eda import Eda

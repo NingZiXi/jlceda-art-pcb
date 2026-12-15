@@ -136,9 +136,13 @@ def _screen(fa, ymm, xmm, hp, rmin_on, rmin_off):
     return np.where(fa <= .5, on, 1 - off)
 
 
+HALFTONE = dict(pitch=0.5, angle=30, lo=0.12, hi=0.88, bands=['dark-light', 'light-white'], dist=45, open=0.5,
+                min_dot=None, shape='round', arrangement='grid', variation=0.0, exclude=[])
+EDGES = dict(w=0.15, low=40, high=90, sigma=0.7, min_len=2.0, on=None, method='dark-side', exclude=[], simplify=0.004)
+
+
 def halftone(F, rgba, cls_src, M, tones, cfg, rules):
-    hp = {**dict(pitch=0.5, angle=30, lo=0.12, hi=0.88, bands=['dark-light', 'light-white'], dist=45, open=0.5,
-                 min_dot=None, shape='round', arrangement='grid', variation=0.0, exclude=[]), **cfg}
+    hp = {**HALFTONE, **cfg}
     if hp['arrangement'] not in LATTICE or hp['shape'] not in ('round', 'square', 'irregular'):
         raise SystemExit(f'halftone: arrangement {sorted(LATTICE)}, shape round | square | irregular')
     A = _anchors(tones)
@@ -222,7 +226,7 @@ def dark_side(L, low, high, sigma):
 
 
 def edges(F, rgba, cls_src, M, tones, cfg, rules):
-    ep = {**dict(w=0.15, low=40, high=90, sigma=0.7, min_len=2.0, on=None, method='dark-side', exclude=[]), **cfg}
+    ep = {**EDGES, **cfg}
     L = _lum(rgba[..., :3])
     E = (canny if ep['method'] == 'canny' else dark_side)(L, ep['low'], ep['high'], ep['sigma'])
     if rgba.shape[-1] == 4:

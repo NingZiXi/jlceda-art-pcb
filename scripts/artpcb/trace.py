@@ -23,20 +23,28 @@ class Shaper:
             amin, hole_min = min(amin, 0.002), min(hole_min, 0.002)
         if not g.is_valid:
             g = sh.make_valid(g)
-        out = []
+        out, filled = [], False
         for q in sh.get_parts(g):
             if q.geom_type != 'Polygon' or q.area <= amin:
                 continue
-            if hole_min:
-                q = sh.Polygon(q.exterior, [r for r in q.interiors if sh.Polygon(r).area > hole_min])
+            if hole_min and len(q.interiors):
+                keep = [r for r in q.interiors if sh.Polygon(r).area > hole_min]
+                if len(keep) < len(q.interiors):
+                    q, filled = sh.Polygon(q.exterior, keep), True
             out.append(q)
-        return sh.union_all(out)
+        # parts of a valid geometry are disjoint: no union needed unless a filled hole may now cover an island
+        if not out:
+            return sh.Polygon()
+        if filled or g.geom_type not in ('Polygon', 'MultiPolygon'):
+            return sh.union_all(out)
+        return out[0] if len(out) == 1 else sh.MultiPolygon(out)
 
     def open_(self, g, r):
         """remove parts narrower than 2r (production only; in fine mode thin strokes stay)."""
         return g if self.fine else g.buffer(-r, quad_segs=6).buffer(r, quad_segs=6)
 
-    def iso(self, F, level=0.5):
+    def iso(self, F, level=0.5, tol=None):
+        """filled contour of a coverage grid, simplified once with max(rules simplify, tol)."""
         gen = contourpy.contour_generator(z=F, fill_type=contourpy.FillType.OuterOffset)
         pts, offs = gen.filled(level, 10.0)
         polys = []
@@ -46,8 +54,12 @@ class Shaper:
             if rings:
                 q = sh.Polygon(rings[0], rings[1:])
                 polys.append(q if q.is_valid else sh.make_valid(q))
-        g = sh.union_all(polys) if polys else sh.Polygon()
-        return self.clean(g.simplify(self.R['simplify'], preserve_topology=True), 0.002)
+        # filled contour polygons do not overlap: assemble them, union only if that is not valid
+        g = sh.MultiPolygon([q for p in polys for q in sh.get_parts(p) if q.geom_type == 'Polygon']) if polys else sh.Polygon()
+        if not g.is_valid:
+            g = sh.union_all(polys)
+        t = self.R['simplify'] if tol is None else max(tol, self.R['simplify'])
+        return self.clean(g.simplify(t, preserve_topology=True), 0.002)
 
 
 def subpaths(d):

@@ -44,6 +44,11 @@ def _dist(a, b):
     return None if a.is_empty or b.is_empty else round(float(a.distance(b)), 4)
 
 
+def _core(g, e=1e-4):
+    """g without its parts thinner than 2e (rounding slivers)."""
+    return g.buffer(-e, quad_segs=2).buffer(e, quad_segs=2) if not g.is_empty else g
+
+
 def check(job, B, side, L):
     """measure every hard rule; returns (report, list of failures)."""
     R = job.rules
@@ -65,9 +70,10 @@ def check(job, B, side, L):
     gold, bare = split_openings(L)
     over = L['si'].intersection(L['op']).area
     rep['bare_mm2'] = round(bare.area, 3)                         # intended: openings with no copper (laminate colour)
-    rep['open_without_copper_mm2'] = round(gold.difference(L['cu'].buffer(1e-4)).area, 5)
+    # a 0.1 um rounding sliver is not a defect: subtract, then erode the (small) rest instead of growing the big copper
+    rep['open_without_copper_mm2'] = round(_core(gold.difference(L['cu'])).area, 5)
     rep['silk_over_open_mm2'] = round(over, 5)
-    if not L['cu'].buffer(1e-4).covers(gold.buffer(R['cu_over_open'] - 0.003, quad_segs=8)):
+    if not _core(gold.buffer(R['cu_over_open'] - 0.003, quad_segs=8).difference(L['cu'])).is_empty:
         bad.append(f'{side}: a gold opening is not fully backed by copper (+{R["cu_over_open"]} mm)')
     if not bare.is_empty and not L['cu'].is_empty and bare.distance(L['cu']) < R['cu_to_bare'] - 1e-3:
         bad.append(f'{side}: copper closer than {R["cu_to_bare"]} mm to a bare opening (it would show as a metal rim)')
@@ -85,22 +91,41 @@ def split_openings(L):
     return (sh.union_all(touch) if touch else sh.Polygon()), (sh.union_all(free) if free else sh.Polygon())
 
 
+def thin_parts(g, w):
+    """the parts of g that are narrower than w (what an opening of width w removes), without the few-um slivers
+    the opening leaves along curved edges (buffer arcs are polygons)."""
+    return g if g.is_empty else _core(g.difference(g.buffer(-w / 2, quad_segs=6).buffer(w / 2, quad_segs=6)), 0.004)
+
+
 def _thin(g, w):
     """area of the parts of g that are narrower than w."""
-    return 0.0 if g.is_empty else round(g.area - g.buffer(-w / 2, quad_segs=6).buffer(w / 2, quad_segs=6).intersection(g).area, 2)
+    return 0.0 if g.is_empty else round(thin_parts(g, w).area, 2)
+
+
+def thin_layers(job, B, side, L):
+    """geometry of everything finer than the fab can promise, by kind (for preview --marks)."""
+    R = job.rules
+    gold, bare = split_openings(L)
+    return dict(gold=thin_parts(gold, R['open_min']), bare=thin_parts(bare, R['open_min']),
+                white=thin_parts(L['si'], R['silk_min']), web=thin_parts(_mask(B, side, L), R['cu_min']))
+
+
+def _mask(B, side, L):
+    """the solder mask that stays (board minus openings): a web of it between two openings must not be too narrow.
+    Dark gaps between silk strokes are not webs - they are the figure's ink lines and are meant to be fine."""
+    return B.board(side).difference(L['op'])
 
 
 def thin_stats(job, B, side, L):
     """what is finer than the fab can promise (it will print fainter or vanish) - reported, never 'fixed' in fine mode."""
     R = job.rules
-    black = B.board(side).difference(L['op']).difference(L['si'])
     gold, bare = split_openings(L)
     return dict(gold_mm2=round(gold.area, 1), gold_pct=round(100 * gold.area / B.board(side).area, 1),
                 bare_mm2=round(bare.area, 1), white_mm2=round(L['si'].area, 1),
                 gold_thinner_than_open_min=_thin(gold, R['open_min']), open_min=R['open_min'],
                 bare_thinner_than_open_min=_thin(bare, R['open_min']),
                 white_thinner_than_silk_min=_thin(L['si'], R['silk_min']), silk_min=R['silk_min'],
-                mask_web_thinner_than_cu_min=_thin(black, R['cu_min']), cu_min=R['cu_min'])
+                mask_web_thinner_than_cu_min=_thin(_mask(B, side, L), R['cu_min']), cu_min=R['cu_min'])
 
 
 def load(job, side, tag=None):

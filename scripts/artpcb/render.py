@@ -80,3 +80,33 @@ def sheet(rows, out, title_size=30):
         sh_.paste(r, (0, y)); y += r.height + 14
     sh_.save(out)
     return sh_.size
+
+
+MARK = dict(white=(255, 40, 40), gold=(255, 150, 0), bare=(255, 150, 0), web=(0, 230, 255), hidden=(255, 0, 220))
+
+
+def marks(job, B, side, L, hidden, box=None, px=40):
+    """the simulated board, dimmed, with marks: what is finer than the fab can promise (red = white/silk,
+    orange = gold/bare openings, cyan = dark mask webs) and the figure hidden under each decoration element
+    (magenta outline, labelled with the element id)."""
+    from . import rules
+    box = box or (0, 0, B.W, B.H)
+    im = compose(job, B, side, L, box, px)
+    a = np.asarray(im, 'f') * 0.6 + 50                                      # dim, so the marks stand out
+    for k, g in rules.thin_layers(job, B, side, L).items():
+        m = mask(g.buffer(0.03), box, px)[..., None]                       # grow a little: hairlines must be visible
+        a = a * (1 - m) + np.array(MARK[k], 'f') * m
+    lab = []
+    for i, g in hidden.items():
+        g = g if not isinstance(g, tuple) else g[0]
+        m = 0.5 * mask(g, box, px)[..., None]
+        a = a * (1 - m) + np.array(MARK['hidden'], 'f') * m
+        if g.area >= 0.5:
+            p = max(sh.get_parts(g), key=lambda q: q.area).representative_point()
+            lab.append((i, (p.x - box[0]) * px, (p.y - box[1]) * px))
+    im = Image.fromarray(np.clip(a, 0, 255).astype('u1'))
+    d = ImageDraw.Draw(im)
+    f = font(max(12, int(px * 0.4)))
+    for i, x, y in lab:
+        d.text((x, y), i, fill=(255, 255, 255), font=f, anchor='mm', stroke_width=2, stroke_fill=(120, 0, 100))
+    return im

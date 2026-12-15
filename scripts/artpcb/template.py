@@ -331,15 +331,18 @@ def decoration(job, B, side, tpl, under=False):
             lay[k] = lay[k].difference(cut)
         if tone in lay:
             lay[tone] = lay[tone].union(g)
+        mine = []                                            # what this element keeps the figure out of
         if not under:
-            clear.append(g.buffer(e.get('clear', 0.25 if e['type'] == 'text' else 0.15), quad_segs=4))
+            mine.append(g.buffer(e.get('clear', 0.25 if e['type'] == 'text' else 0.15), quad_segs=4))
             if bk:
-                clear.append(hb.buffer(0.15, join_style='mitre'))
+                mine.append(hb.buffer(0.15, join_style='mitre'))
         pl = e.get('plate')                                  # dark plate behind the element: pad (mm) or a box
         if pl is not None and pl is not False:
             x0, y0, x1, y1 = g.bounds
-            clear.append(sh.box(x0 - pl, y0 - pl, x1 + pl, y1 + pl) if isinstance(pl, (int, float)) else sh.box(*pl))
-        info.append(dict(id=e.get('id'), type=e['type'], tone=tone, under=under, bounds=[round(v, 2) for v in g.bounds]))
+            mine.append(sh.box(x0 - pl, y0 - pl, x1 + pl, y1 + pl) if isinstance(pl, (int, float)) else sh.box(*pl))
+        clear += mine
+        info.append(dict(id=e.get('id'), type=e['type'], tone=tone, under=under, bounds=[round(v, 2) for v in g.bounds],
+                         _clear=sh.union_all(mine) if mine else None))
     return lay, sh.union_all(clear) if clear else sh.Polygon(), info
 
 
@@ -431,8 +434,11 @@ def _vtrace(cls, speckle=4):
     return cfg.convert_pixels(rgba.tobytes(), w, h)
 
 
-def _paint(svg, B, M, U, ox, oy):
+def _paint(svg, B, M, U, ox, oy, present=None):
+    """rasterise vtracer's SVG onto the paint grid.  vtracer averages colours inside a cluster (gold next to light
+    blue can come out greenish), so a path colour maps to the nearest of the classes that are really `present`."""
     G = PPM * PAINT
+    cand = np.array(sorted(set(range(NCLS)) if present is None else set(int(c) for c in present)))
     Hh, Ww = int(np.ceil(B.H * G)), int(np.ceil(B.W * G))
     lab = np.zeros((Hh, Ww), 'u1')
     k = lambda x, y: ((((x / U) + ox) - M.bx) / M.ax * G, (((y / U) + oy) - M.by) / M.ay * G)
@@ -441,7 +447,7 @@ def _paint(svg, B, M, U, ox, oy):
         d, col = m.group(1), m.group(2)
         tx, ty = float(m.group(3) or 0), float(m.group(4) or 0)
         rgb = np.array([int(col[i:i + 2], 16) for i in (0, 2, 4)])
-        cc = col2cls.setdefault(col, int(np.argmin(((VPAL.astype(int) - rgb) ** 2).sum(1))))
+        cc = col2cls.setdefault(col, int(cand[np.argmin(((VPAL[cand].astype(int) - rgb) ** 2).sum(1))]))
         sps = [np.asarray(sp) + [tx, ty] for sp in subpaths(d) if len(sp) >= 3]
         if not sps:
             continue
@@ -471,7 +477,7 @@ def figure(job, B, side, tpl, W):
     f = tpl.fig[side]
     src = job.c['sources'].get(side)
     if not src:
-        return {k: sh.Polygon() for k in TONES}, None
+        return {k: sh.Polygon() for k in TONES}, None, sh.Polygon()
     img = Image.open(job.src(side))
     rgba = np.asarray(img.convert('RGBA'))
     M = Place((rgba.shape[1], rgba.shape[0]), W.bounds, f)
@@ -482,7 +488,7 @@ def figure(job, B, side, tpl, W):
     cls = _classify(rgba[y0:y1, x0:x1], tpl.c['tones'])
     up = _smooth_up(cls, U, f.get('sigma', 0.55))
     up = _islands(up, int(f.get('island', 0.0015) * (M.ax * U) ** 2))
-    F = _paint(_vtrace(up), B, M, U, x0, y0)
+    F = _paint(_vtrace(up), B, M, U, x0, y0, present=np.unique(up))
     fx = {}
     if any(f.get(k) not in (None, False) for k in ('halftone', 'edges')):                     # optional effects, see effects.py
         F, fx = effects.apply(F, rgba, _classify(rgba, tpl.c['tones']), M, tpl.c['tones'], f, job.rules)
@@ -490,13 +496,54 @@ def figure(job, B, side, tpl, W):
     tol = {c: 0.0015 for c in (1, 2, 3, 4)}
     if f.get('edges') not in (None, False):                       # gold lines are long: coarser tolerance
         tol[3] = (f['edges'] if isinstance(f['edges'], dict) else {}).get('simplify', 0.004)
-    out = {CLASS_TONE[c]: S.clean(sh.simplify(S.iso(F[c]), tol[c], preserve_topology=True), 0.003, hole_min=0.003) for c in (1, 2, 3, 4)}
+    out = {CLASS_TONE[c]: S.clean(S.iso(F[c], tol=tol[c]), 0.003, hole_min=0.003) for c in (1, 2, 3, 4)}
+    # snap once to a 0.1 um grid: later overlays with the decoration then rarely hit GEOS robustness errors
+    out = {k: _float(sh.set_precision(g, 1e-4)) for k, g in out.items()}
+    sil = _sil_raster(S, F, f.get('close', 0.6), 0.2).intersection(W)
     return out, dict(px_per_mm=round(M.ax, 2), picture_extent_mm=[round(v, 2) for v in M.extent],
-                     covers_window=bool(sh.box(*M.extent).buffer(1e-6).covers(W)), **fx)
+                     covers_window=bool(sh.box(*M.extent).buffer(1e-6).covers(W)), **fx), sil
 
 
-def silhouette(job, side, tpl, W, fig, gap=0.2):
-    """where the figure is: the picture's alpha if it has one, else its tones closed over small dark gaps."""
+def _sil_raster(S, F, close, gap):
+    """the figure's tones closed over dark gaps narrower than 2 x close (raster version of buffer(close).buffer(gap - close))."""
+    m = sum(F[c] for c in (1, 2, 3, 4)) >= .5
+    if not m.any():
+        return sh.Polygon()
+    dil = nd.distance_transform_edt(~m) <= close * PPM
+    d_in = nd.distance_transform_edt(dil) / PPM
+    cov = np.clip((d_in - (close - gap)) * PPM + .5, 0, 1)
+    g = S.iso(cov)
+    return sh.simplify(g, 0.005, preserve_topology=True)
+
+
+def figure_cached(job, B, side, tpl, W):
+    """figure() with a cache in the job folder: only the decoration or text changed -> the figure is not traced again."""
+    import hashlib, pickle
+    if not job.c['sources'].get(side):
+        return {k: sh.Polygon() for k in TONES}, None, sh.Polygon()
+    h = hashlib.sha1()
+    h.update(job.src(side).read_bytes())
+    h.update(json.dumps([tpl.fig[side], tpl.c['tones'], job.c['mode'], {k: job.rules[k] for k in sorted(job.rules)}],
+                        sort_keys=True, default=str).encode())
+    h.update(W.wkb)
+    for mod in ('template.py', 'effects.py', 'trace.py'):
+        h.update((Path(__file__).parent / mod).read_bytes())
+    key = h.hexdigest()[:16]
+    d = job.p('cache'); d.mkdir(exist_ok=True)
+    f = d / f'figure-{side}-{key}.pkl'
+    if f.exists() and not getattr(job, 'fresh', False):
+        fig, info, sil = pickle.loads(f.read_bytes())
+        return {k: sh.from_wkb(v) for k, v in fig.items()}, dict(info, cached=True), sh.from_wkb(sil)
+    fig, info, sil = figure(job, B, side, tpl, W)
+    for old in d.glob(f'figure-{side}-*.pkl'):
+        old.unlink()
+    f.write_bytes(pickle.dumps(({k: v.wkb for k, v in fig.items()}, info, sil.wkb)))
+    return fig, info, sil
+
+
+def silhouette(job, side, tpl, W, fig, gap=0.2, closed=None):
+    """where the figure is: the picture's alpha if it has one, else its tones closed over small dark gaps
+    (`closed`: that closing, already computed on the raster by figure())."""
     f = tpl.fig[side]
     img = Image.open(job.src(side)) if job.c['sources'].get(side) else None
     if img is not None and img.mode in ('RGBA', 'LA', 'P') and 'A' in img.convert('RGBA').getbands():
@@ -512,16 +559,29 @@ def silhouette(job, side, tpl, W, fig, gap=0.2):
                 for s0, s1 in zip(st, en):
                     polys.append(sh.box(s0 / M.ax - M.bx / M.ax, y / M.ay - M.by / M.ay, s1 / M.ax - M.bx / M.ax, (y + step) / M.ay - M.by / M.ay))
             return sh.union_all(polys).buffer(gap).intersection(W) if polys else sh.Polygon()
+    if closed is not None:
+        return closed
     g = sh.union_all([fig[k] for k in TONES])
     return g.buffer(f.get('close', 0.6), quad_segs=4).buffer(-f.get('close', 0.6) + gap, quad_segs=4).intersection(W)
 
 
 # ------------------------------------------------------------------ one side
+RETRIES = [0]
+GRID = 1e-4                                                  # 0.1 um: fixed-precision grid for the big overlays
+
+
+def _float(g):
+    """drop the fixed precision model again: GEOS then uses its fast floating overlays downstream
+    (a geometry that keeps the grid makes every later overlay snap-round, several times slower)."""
+    return sh.from_wkb(sh.to_wkb(g))
+
+
 def _op(fn, *gs):
     """run a shapely overlay; on a GEOS robustness failure retry on a 0.1 um grid."""
     try:
         return fn(*gs)
     except sh.errors.GEOSException:
+        RETRIES[0] += 1
         def poly(x):                                        # polygonal parts only, valid, on the grid
             x = sh.make_valid(sh.set_precision(sh.make_valid(x), 1e-4))
             ps = [q for q in sh.get_parts(x) if q.geom_type == 'Polygon' and not q.is_empty]
@@ -532,24 +592,68 @@ def _op(fn, *gs):
         return fn(*[[poly(x) for x in g] if isinstance(g, list) else poly(g) for g in gs])
 
 
+OCC_FLAG = dict(hidden_mm2=3.0, density=0.6)     # only text is flagged: fixed decoration is placed on purpose
+
+
+def occlusion(fig, fall, info):
+    """per decoration element on top of the figure: how much of the figure (area, and length of its tone borders =
+    its lines and detail) the element hides.  flag = a text element (length and place change per board) that hides
+    a sizeable, detailed piece of the figure.  The fixed decoration is listed too but never flagged."""
+    if fall.is_empty:
+        return []
+    edges = [fig[k].boundary for k in TONES if not fig[k].is_empty]
+    tot = sum(e.length for e in edges)
+    avg = tot / max(fall.area, 1e-9)                         # mm of lines per mm2 of figure
+    out = []
+    for e in info:
+        c = e.get('_clear')
+        if c is None or c.is_empty or e.get('under'):
+            continue
+        b = c.bounds
+        h = sh.clip_by_rect(fall, *b).intersection(c).area
+        if h < 0.05:
+            continue
+        ln = sum(sh.clip_by_rect(x, *b).intersection(c).length for x in edges)
+        dens = ln / max(h, 1e-9)
+        p = c.representative_point()
+        out.append(dict(id=e['id'], hidden_mm2=round(h, 2), lines_mm=round(ln, 1), density_vs_figure=round(dens / max(avg, 1e-9), 2),
+                        at=[round(p.x, 1), round(p.y, 1)],
+                        type=e['type'], flag=bool(e['type'] == 'text' and h >= OCC_FLAG['hidden_mm2'] and dens >= OCC_FLAG['density'] * avg),
+                        _hidden=sh.clip_by_rect(fall, *b).intersection(c)))
+    return sorted(out, key=lambda o: -o['lines_mm'])
+
+
 def build_side(job, B, side, tpl, with_figure=True):
     t0 = time.time()
+    RETRIES[0] = 0
+    st, tl = {}, [time.time()]
+
+    def lap(k):
+        st[k] = round(time.time() - tl[0], 1); tl[0] = time.time()
     W = window(B, side, tpl)
     deco, clear, einfo = decoration(job, B, side, tpl)
     back, _, binfo = decoration(job, B, side, tpl, under=True)
-    fig, finfo = figure(job, B, side, tpl, W) if with_figure else ({k: sh.Polygon() for k in TONES}, None)
-    sil = silhouette(job, side, tpl, W, fig) if with_figure else sh.Polygon()
+    lap('decoration')
+    fig, finfo, closed = figure_cached(job, B, side, tpl, W) if with_figure else ({k: sh.Polygon() for k in TONES}, None, None)
+    sil = silhouette(job, side, tpl, W, fig, closed=closed) if with_figure else sh.Polygon()
+    lap('figure')
     lay = {}
+    # the shared masks are computed once; floating overlays, a GEOS robustness error retries on the 0.1 um grid
     dall = _op(sh.union_all, list(deco.values()))
-    fall = _op(lambda gs: sh.union_all(gs).intersection(W), [fig[k] for k in TONES])
+    fall = _op(lambda gs, w: sh.union_all(gs).intersection(w), [fig[k] for k in TONES], W)
+    gate = _op(lambda w, c, d: w.difference(c.union(d)), W, clear, dall)                 # where the figure shows
+    hide = _op(sh.union_all, [sil, clear, dall, fall])                                 # where the background does not
     for k in TONES:
-        g = _op(lambda a, w, c, d: a.intersection(w).difference(c).difference(d), fig[k], W, clear, dall)
+        g = _op(lambda a, m: a.intersection(m), fig[k], gate)
         # background shows only where the figure is not; decoration covers the figure and the background
-        b = _op(lambda a, s, c, d, f: a.difference(s).difference(c).difference(d).difference(f), back[k], sil, clear, dall, fall)
-        lay[k] = _op(lambda *gs: sh.union_all(gs), g, b, deco[k])
-    einfo = binfo + einfo
+        b = _op(lambda a, h: a.difference(h), back[k], hide) if not back[k].is_empty else sh.Polygon()
+        lay[k] = _op(lambda gs: sh.union_all(gs), [g, b, deco[k]])
+    occ = occlusion(fig, fall, einfo) if with_figure else []
+    einfo = [{k: v for k, v in e.items() if k != '_clear'} for e in binfo + einfo]
+    lap('compose')
     L = rules.finish(job, B, side, lay['gold'], lay['white'], lay['bare'])
     bare = L.pop('bare')
+    lap('finish')
     R, S = job.rules, Shaper(job)
     safe = B.board(side).buffer(-R['cu_edge'], quad_segs=32)
     cut, keep = B.cuts(side), B.keep(side)
@@ -557,24 +661,43 @@ def build_side(job, B, side, tpl, with_figure=True):
         safe = safe.difference(cut.buffer(R['cu_edge'], quad_segs=32))
     if not keep.is_empty:
         safe = safe.difference(keep.buffer(R['keepout'], join_style='mitre'))
-    cu = sh.simplify(sh.union_all([L['cu'], lay['light'].intersection(safe)]), 0.003, preserve_topology=True)
-    cu = sh.union_all([cu, L['op'].buffer(R['cu_over_open'] + 0.0025, quad_segs=3)]).intersection(safe)
+    # (no clip to `safe` here: the copper is clipped once, after the opening backs are added)
+    cu = _op(lambda c, l: sh.simplify(sh.union_all([c, l]), 0.003, preserve_topology=True), L['cu'], lay['light'])
+    lap('cu_light')
+    cu = _op(lambda c, o, s: sh.union_all([c, o]).intersection(s), cu, L['op'].buffer(R['cu_over_open'] + 0.0025, quad_segs=3), safe)
     if not bare.is_empty:                                         # bare openings: no copper anywhere near
-        cu = cu.difference(bare.buffer(R['cu_to_bare'] + 0.006, quad_segs=8))   # margin: GEOS buffers simplify ~1%
+        cu = _op(lambda c, b: c.difference(b), cu, bare.buffer(R['cu_to_bare'] + 0.006, quad_segs=8))   # margin: GEOS buffers simplify ~1%
         L['op'] = sh.union_all([L['op'], bare])
+    lap('cu_open')
     L['cu'] = S.clean(cu, 0.003)
+    lap('copper')
     rep, bad = rules.check(job, B, side, L)
+    # an opening with no copper is only right where a bare (laminate) tone was asked for; anything else is a gold
+    # opening that lost its copper and would show the laminate colour by mistake
+    stray = rules._core(rules.split_openings(L)[1].difference(bare.buffer(0.002, quad_segs=4)))
+    if not stray.is_empty:
+        c = stray.representative_point()
+        bad.append(f'{side}: {stray.area:.4f} mm2 of opening without copper that is not a bare tone (near {c.x:.2f}, {c.y:.2f} mm)')
+    lap('check')
     nv = {k: int(sh.get_num_coordinates(o)) for k, o in L.items()}
     for k, n in nv.items():
         if n > 250000:
             bad.append(f'{side} {k}: {n} vertices - above ~250k the editor can run out of memory exporting Gerber; simplify first')
     thin = rules.thin_stats(job, B, side, L)
+    lap('thin')
     notes = []
     if 'enig' in str(job.palette.get('finish', 'enig')) and thin['gold_pct'] > R['enig_warn_pct']:
         notes.append(f'{side}: gold (ENIG) covers {thin["gold_pct"]}% of the side, above {R["enig_warn_pct"]}% - '
                      'large ENIG areas on art boards may be refused or cost more; confirm with the fab')
-    out = dict(tag=job.tag, side=side, template=str(tpl.dir.name), fields=tpl.fields, figure=finfo, elements=einfo,
-               vertices=nv, layers=rep, thin=thin, notes=notes, failures=bad, seconds=round(time.time() - t0, 1))
+    for o in occ:
+        if o['flag']:
+            notes.append(f'{side}: text "{o["id"]}" hides {o["hidden_mm2"]} mm2 of the figure ({o["lines_mm"]} mm of its lines, '
+                         f'near {o["at"][0]}, {o["at"][1]} mm) - check `preview --marks`; if it covers a face or hand, move it (elements.set)')
+    hidden = [(o['id'], o.pop('_hidden')) for o in occ]
+    out = dict(tag=job.tag, side=side, template=str(tpl.dir.name), fields=tpl.fields, figure=finfo, elements=einfo, occlusion=occ,
+               hidden={i: sh.simplify(g, 0.005).wkb_hex for i, g in hidden if g.area >= 0.05},
+               vertices=nv, layers=rep, thin=thin, notes=notes, failures=bad, seconds=round(time.time() - t0, 1), stage_seconds=st,
+               geos_retries=RETRIES[0])
     return L, out, W
 
 
@@ -614,11 +737,15 @@ def board_for(job):
 
 def build(job, sides, with_figure=True):
     B, tpl = board_for(job)
+    from .lint import lint
+    for w in lint(job, tpl):
+        print('WARN config', w, flush=True)
     fails, outs = [], {}
     for s in sides:
         L, out, W = build_side(job, B, s, tpl, with_figure)
         for k, o in L.items():
             job.layer(s, k).write_bytes(o.wkb)
+        job.p('layers', f'{job.tag}-{s}-hidden.json').write_text(json.dumps(out.pop('hidden')), encoding='utf8')   # for preview --marks
         job.p('layers', f'{job.tag}-{s}-check.json').write_text(json.dumps(out, indent=1, default=str, ensure_ascii=False), encoding='utf8')
         print(s, 'vertices', out['vertices'], 'figure', out['figure'], f'{out["seconds"]}s', flush=True)
         print(s, 'gaps', {k: {g: out['layers'][k][g] for g in ('edge_gap_mm', 'cutout_gap_mm', 'keepout_gap_mm')} for k in ('cu', 'op', 'si')})
