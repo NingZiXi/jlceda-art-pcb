@@ -111,5 +111,5 @@ write(T, name='pass-blue', title='终末地通行证（华法林版式）42×99.
                      tag1='OPERATOR OF', tag2='ENDFIELD', brand1='ENDFIELD', brand2='INDUSTRIES',
                      sub1='TALOS-II MEDICAL DIVISION', sub2='CONFIDENTIAL ARCHIVE', name_full='BLOOD SPECIOLOGY', name_line2='ARCHIVE',
                      archive='SARKAZ MEDICAL RESEARCH // SECTOR-106', stamp='CONFIDENTIAL // RESTRICTED ACCESS'),
-         front=dict(figure=dict(window='board', plates=[[2.6, 0, 5.95, 57], [29.9, 0, 38.2, 25.4], [0, 93.4, 42, 99.5]], fit='cover', anchor=[0.5, 0.5]), elements=front),
-         back=dict(figure=dict(window=[[0, 19.2], [35.7, 19.2], [35.7, 86.45], [31.7, 90.45], [0, 90.45]], plates=[], fit='cover', anchor=[0.5, 0.5]), elements=back))
+         front=dict(figure=dict(window='board', plates=[[2.6, 0, 5.95, 57], [29.9, 0, 38.2, 25.4], [0, 93.4, 42, 99.5]], fit='cover', anchor=[0.5, 0.5], halftone={}), elements=front),
+         back=dict(figure=dict(window=[[0, 19.2], [35.7, 19.2], [35.7, 86.45], [31.7, 90.45], [0, 90.45]], plates=[], fit='cover', anchor=[0.5, 0.5], halftone={}), elements=back))

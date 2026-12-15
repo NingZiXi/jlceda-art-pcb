@@ -42,7 +42,7 @@ from shapely.affinity import affine_transform as T
 from PIL import Image, ImageDraw
 from scipy import ndimage as nd
 import vtracer
-from . import lettering, rules
+from . import lettering, rules, effects
 from .trace import Shaper, subpaths, PPM, PAINT
 
 ROOT = Path(__file__).resolve().parents[2] / 'templates'
@@ -475,10 +475,16 @@ def figure(job, B, side, tpl, W):
     up = _smooth_up(cls, U, f.get('sigma', 0.55))
     up = _islands(up, int(f.get('island', 0.0015) * (M.ax * U) ** 2))
     F = _paint(_vtrace(up), B, M, U, x0, y0)
+    fx = {}
+    if any(f.get(k) not in (None, False) for k in ('halftone', 'edges')):                     # optional effects, see effects.py
+        F, fx = effects.apply(F, rgba, _classify(rgba, tpl.c['tones']), M, tpl.c['tones'], f, job.rules)
     S = Shaper(job)
-    out = {CLASS_TONE[c]: S.clean(sh.simplify(S.iso(F[c]), 0.0015, preserve_topology=True), 0.003, hole_min=0.003) for c in (1, 2, 3)}
+    tol = {c: 0.0015 for c in (1, 2, 3)}
+    if f.get('edges') not in (None, False):                       # gold lines are long: coarser tolerance
+        tol[3] = (f['edges'] if isinstance(f['edges'], dict) else {}).get('simplify', 0.004)
+    out = {CLASS_TONE[c]: S.clean(sh.simplify(S.iso(F[c]), tol[c], preserve_topology=True), 0.003, hole_min=0.003) for c in (1, 2, 3)}
     return out, dict(px_per_mm=round(M.ax, 2), picture_extent_mm=[round(v, 2) for v in M.extent],
-                     covers_window=bool(sh.box(*M.extent).buffer(1e-6).covers(W)))
+                     covers_window=bool(sh.box(*M.extent).buffer(1e-6).covers(W)), **fx)
 
 
 def silhouette(job, side, tpl, W, fig, gap=0.2):
