@@ -5,7 +5,7 @@ import difflib
 from .cfg import DEFAULT, RULES, palette
 from . import effects
 
-FIGURE = {'window', 'plates', 'fit', 'scale', 'anchor', 'offset', 'upsample', 'sigma', 'island', 'speck_px', 'close', 'halftone', 'edges'}
+FIGURE = {'window', 'plates', 'fit', 'scale', 'anchor', 'offset', 'upsample', 'sigma', 'island', 'speck_px', 'smooth_px', 'close', 'halftone', 'edges'}
 SIDES = ('front', 'back')
 
 

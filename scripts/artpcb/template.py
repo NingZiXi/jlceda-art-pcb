@@ -490,6 +490,56 @@ def _pixel_paint(cls, B, M, ox, oy):
     return {c: pad(cov((lab == c).astype('f'))) for c in (1, 2, 3, 4)}
 
 
+def _pixel_smooth(cls, B, M, ox, oy, r):
+    """pixel mode with curved edges (PCB_lightgraph's 曲线边缘, done on vectors).  Every class gets a signed distance
+    field (picture pixels); each board cell takes the class whose field is highest there, sampled bilinearly, so the
+    boundaries are curves instead of pixel steps.  The field is box-blurred over 2k+1 pixels, with k chosen per pixel
+    from how thick the strokes around it are: k = min(r, half-width - 1).  A 1-2 px line keeps k = 0 (exact width,
+    steps become diagonals), a 3-4 px line gets k = 1, broad areas get the full r - the blur never eats a stroke."""
+    h, w = cls.shape
+    hw = np.zeros((h, w), 'f')                                          # local half-width of the stroke under each pixel
+    dins = []
+    for c in range(NCLS):
+        m = cls == c
+        din = nd.distance_transform_edt(m) if m.any() else None
+        dins.append(din)
+        if din is not None:
+            hw[m] = nd.maximum_filter(din, 3)[m]
+    lvl = np.clip(np.floor(hw) - 1, 0, r).astype('i1')
+    lvl = nd.minimum_filter(lvl, 2 * r + 1)                            # near a thin stroke everything stays sharp
+    shape = (int(np.ceil(B.H * PPM)), int(np.ceil(B.W * PPM)))
+    xs = ((np.arange(shape[1]) + .5) / PPM) * M.ax + M.bx - ox - .5      # field sample position (pixel centres at i + .5)
+    ys = ((np.arange(shape[0]) + .5) / PPM) * M.ay + M.by - oy - .5
+    inside = ((ys >= -.5) & (ys < h - .5))[:, None] & ((xs >= -.5) & (xs < w - .5))[None, :]
+    iy, ix = np.clip(np.floor(ys + .5).astype(int), 0, h - 1), np.clip(np.floor(xs + .5).astype(int), 0, w - 1)
+    L = lvl[iy][:, ix]
+    yy, xx = np.clip(ys, 0, h - 1).astype('f'), np.clip(xs, 0, w - 1).astype('f')
+    S = np.full((NCLS,) + shape, -1e9, 'f')
+    for k in range(r + 1):
+        sel = L == k
+        if not sel.any():
+            continue
+        Y, X = np.nonzero(sel)
+        coords = [yy[Y], xx[X]]
+        for c in range(NCLS):
+            if dins[c] is None:
+                continue
+            m = cls == c
+            f = np.where(m, np.minimum(dins[c], 2 * k + 1), -np.minimum(nd.distance_transform_edt(~m), 2 * k + 1)).astype('f')
+            if k:
+                f = nd.uniform_filter(f, 2 * k + 1, mode='nearest')
+            S[c][sel] = nd.map_coordinates(f, coords, order=1, mode='nearest')
+    cell = M.ax / PPM                                                  # one contour cell in picture pixels
+    out = {}
+    for c in (1, 2, 3, 4):
+        if dins[c] is None:
+            out[c] = np.zeros(shape, 'f'); continue
+        other = np.max(np.delete(S, c, axis=0), axis=0)
+        F = np.clip(.5 + (S[c] - other) / (2 * cell), 0, 1)
+        out[c] = np.where(inside, F, 0).astype('f')
+    return out
+
+
 def figure(job, B, side, tpl, W):
     """trace the figure picture of `side` into tone layers, placed in window W."""
     f = tpl.fig[side]
@@ -510,7 +560,11 @@ def figure(job, B, side, tpl, W):
             sp = max(sp, int(f['island'] * M.ax ** 2))
         if sp > 1:
             cls = _islands(cls, sp)
-        F = _pixel_paint(cls, B, M, x0, y0)
+        sm = int(f.get('smooth_px', 1))                           # curved edges, see _pixel_smooth (0: pixel steps)
+        if sm > 0:
+            F = _pixel_smooth(cls, B, M, x0, y0, sm)
+        else:
+            F = _pixel_paint(cls, B, M, x0, y0)
     else:
         up = _smooth_up(cls, U, f.get('sigma', 0.55))
         up = _islands(up, int(f.get('island', 0.0015) * (M.ax * U) ** 2))
