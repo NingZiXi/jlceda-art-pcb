@@ -145,7 +145,7 @@ python artpcb.py preview --job J --tags A --marks                # 标记图：�
 
 自己先看放大图再发给用户，重点看脸、眼睛、手、文字有没有被装饰压住。改参数时换一个 `--tag`，用 `--tags A,B` 并排对比，不要覆盖上一版。用户的审美意见优先于任何指标。文案（尤其是自己编的句子）要和用户核对。
 
-常用调整（都在 `artpcb.json`）：立绘位置 `figure.{side}.scale / anchor / offset`；人物效果 `figure.{side}.halftone / edges`；删掉压脸的装饰 `elements.{side}.remove`；改元素参数 `elements.{side}.set`；加地形线、logo、走线 `elements.{side}.add`。
+常用调整（都在 `artpcb.json`）：立绘位置 `figure.{side}.scale / anchor / offset`；人物效果 `figure.{side}.halftone / edges`；删掉压脸的装饰 `elements.{side}.remove`；改元素参数 `elements.{side}.set`；加地形线、logo、走线 `elements.{side}.add`；阵营图 `fields.logo`（pass-blue：`rhodes` 默认、`endfield`、空 = 不放）。
 
 ### 3. 读板（只读）
 

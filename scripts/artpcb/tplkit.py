@@ -85,12 +85,16 @@ def check(tdir, c):
                 bad.append(f'{side} {i}: unknown type {e.get("type")!r}')
             if e.get('tone') and e['tone'] not in TONES:
                 bad.append(f'{side} {i}: unknown tone {e["tone"]!r}')
-            if e.get('type') == 'text':
-                for fld in re.findall(r'{(\w+)}', e.get('text', '')):
+            if e.get('type') in ('text', 'wkb'):
+                for fld in re.findall(r'{(\w+)}', e.get('text', '') + e.get('file', '')):
                     if fld not in c.get('fields', {}):
                         bad.append(f'{side} {i}: field {{{fld}}} has no default in "fields"')
-            if e.get('type') == 'wkb' and e.get('file') and not (tdir / e['file']).exists():
-                bad.append(f'{side} {i}: {e["file"]} not found')
+            if e.get('type') == 'wkb' and e.get('file'):
+                fl = c.get('fields', {}); names = re.findall(r'{(\w+)}', e['file'])
+                if all(fl.get(n) for n in names):           # an empty field means "no logo"
+                    f = e['file'].format_map(fl)
+                    if not (tdir / f).exists():
+                        bad.append(f'{side} {i}: {f} not found')
     return bad
 
 

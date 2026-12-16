@@ -43,7 +43,7 @@ front = [
   dict(id='bar-gold', type='rect', box=[36.66, 14.95, 37.74, 24.78], tone='gold'),
   dict(id='title1', type='text', text='{name1}', x=7.1, top=6.25, cap=2.75, max_w=22.0),
   dict(id='title2', type='text', text='{name2}', x=7.1, top=9.85, cap=2.75, max_w=22.0),
-  dict(id='logo', type='wkb', file='', fit=[7.0, 51.6, 14.6, 58.6], tone='white', plate=0.3),
+  dict(id='logo', type='wkb', file='assets/logo-{logo}.wkb', fit=[7.0, 51.6, 14.6, 58.6], tone='white'),
   dict(id='quote1', type='text', text='{quote1}', x=7.2, top=60.65, cap=0.95, max_w=26, backing=dict(tone='light', pad=[0.25, 0.25])),
   dict(id='quote2', type='text', text='{quote2}', x=7.2, top=62.5, cap=0.95, max_w=26, font=CJK, backing=dict(tone='light', pad=[0.25, 0.25])),
   dict(id='quote3', type='text', text='{quote3}', x=7.2, top=64.35, cap=0.95, max_w=26, backing=dict(tone='light', pad=[0.25, 0.25])),
@@ -107,7 +107,7 @@ write(T, name='pass-blue', title='终末地通行证（华法林版式）42×99.
          note='Code-drawn after the Warfarin decoration (first board of the series). Every coordinate is mm in the view of its side. '
               'Circuits are background (under: the figure covers them); contours, frame, text, barcodes, QR frame are on top of the figure.',
          tones=TONES_BLUE,
-         fields=dict(name1='WARFARIN', name2='R106', quote1='I HAVE ALWAYS BEEN ME', quote2='我依然是我', quote3='',
+         fields=dict(logo='rhodes', name1='WARFARIN', name2='R106', quote1='I HAVE ALWAYS BEEN ME', quote2='我依然是我', quote3='',
                      tag1='OPERATOR OF', tag2='ENDFIELD', brand1='ENDFIELD', brand2='INDUSTRIES',
                      sub1='TALOS-II MEDICAL DIVISION', sub2='CONFIDENTIAL ARCHIVE', name_full='BLOOD SPECIOLOGY', name_line2='ARCHIVE',
                      archive='SARKAZ MEDICAL RESEARCH // SECTOR-106', stamp='CONFIDENTIAL // RESTRICTED ACCESS'),

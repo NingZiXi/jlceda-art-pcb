@@ -121,6 +121,7 @@
   "gold_rule": true
  },
  "fields": {
+  "logo": "rhodes",
   "name1": "WARFARIN",
   "name2": "R106",
   "quote1": "I HAVE ALWAYS BEEN ME",
@@ -744,15 +745,14 @@
     {
      "id": "logo",
      "type": "wkb",
-     "file": "",
+     "file": "assets/logo-{logo}.wkb",
      "fit": [
       7.0,
       51.6,
       14.6,
       58.6
      ],
-     "tone": "white",
-     "plate": 0.3
+     "tone": "white"
     },
     {
      "id": "quote1",

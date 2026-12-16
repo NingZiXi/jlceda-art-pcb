@@ -60,7 +60,7 @@ python artpcb.py preview --job J --tags A --crop front:脸:10,30,30,45
 | qr_frame | `gap`、`w`、`corner_w`、`corner_len`、`chamfer`。框住板上真实的二维码填充图元 |
 | trace | `pts`、`w`、`start` / `end`：ring / pad / square / smd / via |
 | bus | `start`、`path` [[方向, 长度], ...]（方向 E W N S NE NW SE SW）、`n`、`pitch`、`side`（沿走向看在左还是右）、`w`、`start_cap`、`end_caps`（循环使用，`none` 表示无端头）、`end_stagger`（奇数根加长，负数缩短）、`start_stagger`（第 i 根起点往后错开 i 倍） |
-| wkb | `file`（单位 mm 的矢量图块；模板里的相对路径从模板目录算，任务 `add` 的从任务目录算）、`fit`（给一个框就等比缩放居中放进去，用于 logo） |
+| wkb | `file`（矢量图块；模板里的相对路径从模板目录算，任务 `add` 的从任务目录算；可含 `{字段}`）、`fit`（给一个框就等比缩放居中放进去，用于 logo，此时原图单位随意） |
 
 **text 的说明**
 - `rot: 90` 表示从下往上读：`x` 是字块左边，`top` 是字块下端。`rot: 270` 表示从上往下读：`x` 是字块左边，`top` 是字块上端。
@@ -92,7 +92,7 @@ python artpcb.py preview --job J --tags A --crop front:脸:10,30,30,45
 "elements": {"back": {"add": [{"id": "contours-extra", "type": "wkb", "file": "assets/contours-extra.wkb", "tone": "gold"}]}}
 ```
 
-不加 `under` 就压在人物上面。logo 用 `fit` 放进指定框（pass-blue 正面有空着的 `logo` 位，`set` 它的 `file` 即可）。
+不加 `under` 就压在人物上面。logo 用 `fit` 放进指定框。pass-blue 正面的 `logo` 位放阵营图，用 `fields.logo` 选（见模板 README）；`wkb` 的 `file` 里可以写 `{字段}`，字段为空就不画。
 
 电路走线装饰的默认样式照小刻板：
 - 沉金，线宽 0.25 mm

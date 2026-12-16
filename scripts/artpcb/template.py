@@ -25,8 +25,8 @@ bare = mask opened with no copper: the laminate itself shows, a fifth colour):
          rot 0 | 90 | 270 (90: reads bottom->top, top = bottom end; 270: reads top->bottom, top = top end; x = left edge)
   target c, r, w, tick (length outside the ring), gap (ticks start this far inside), dot (centre dot diameter)
   circle c, d, w (omit w for a filled disc)
-  wkb    file (relative to the template folder, or the job folder for elements a job adds), fit [x0,y0,x1,y1] optional:
-         scaled to fit the box, centred (use for a logo the user supplies)
+  wkb    file (relative to the template folder, or the job folder for elements a job adds; may hold {field}, an empty
+         field draws nothing), fit [x0,y0,x1,y1] optional: scaled to fit the box, centred (logos)
   qr_frame  gap, w, corner_w, corner_len, chamfer      (frames the real protected QR fill)
   trace  pts, w, start / end: ring | pad | square | smd | via
   bus    start, path [[dir, len], ...] (dir E W N S NE NW SE SW), n, pitch, side left|right, w,
@@ -291,9 +291,16 @@ def geom(job, B, side, e, fields):
         c = sh.Point(*e['c']).buffer(e['d'] / 2, quad_segs=24)
         return c.difference(c.buffer(-e['w'])) if e.get('w') else c
     if t == 'wkb':
-        if not e.get('file'):
+        f = e.get('file') or ''
+        if any(not fields.get(n) for n in re.findall(r'\{(\w+)\}', f)):   # "assets/logo-{logo}.wkb" with logo "" = none
             return sh.Polygon()
-        q = Path(e['file']); q = q if q.is_absolute() else Path(e.get('_base', job.dir)) / q
+        f = f.format_map(fields)
+        if not f:
+            return sh.Polygon()
+        q = Path(f); q = q if q.is_absolute() else Path(e.get('_base', job.dir)) / q
+        if not q.exists():
+            alt = sorted(x.name for x in q.parent.glob('*.wkb')) if q.parent.exists() else []
+            raise SystemExit(f'{side} {e.get("id")}: {q.name} not found (fields: {e.get("file")}; available in {q.parent.name}: {alt})')
         g = sh.from_wkb(q.read_bytes())
         if e.get('fit') and not g.is_empty:
             x0, y0, x1, y1 = e['fit']; a0, b0, a1, b1 = g.bounds
