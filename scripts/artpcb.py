@@ -9,6 +9,10 @@
   snapshot  --cli EXE --session ID   read the live board (read-only): ids, outline, cut-outs, fills, images
   check-art [front back]            look at the figure pictures before building: resolution, off-palette colours,
                                      noise, laminate colour, what the decoration will cover (seconds, no tracing)
+  prompt    [front back] [--image RAW ...] [--out FILE] (--job J | --template NAME)
+                                     image-model prompt for the figure pictures: ratio, pixel size, colours and the
+                                     areas to keep simple come from the template (and the job's texts); the content
+                                     slots in 〈〉 are filled after looking at the picture.  --check FILE: lint a prompt
   build     [front back] [--tag T] [--fresh]   figure -> tones -> vtracer; decoration drawn by the template; process
                                      rules.  The traced figure is cached in cache/ (--fresh: trace again)
   preview   [--tags A,B] [--crop side:name:x0,y0,x1,y1 ...] [--px N] [--out FILE] [--flat]   simulated finished colours
@@ -33,7 +37,7 @@ from artpcb.cfg import Job, ART_LAYERS
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('cmd', choices=['templates', 'new-template', 'init', 'template', 'snapshot', 'check-art', 'build', 'preview', 'install', 'verify', 'drc', 'package',
-                                    'selftest'])
+                                    'selftest', 'prompt'])
     ap.add_argument('sides', nargs='*')
     ap.add_argument('--job', default='.')
     ap.add_argument('--cli'); ap.add_argument('--session')
@@ -46,10 +50,14 @@ def main():
     ap.add_argument('--no-export', action='store_true')
     ap.add_argument('--template'); ap.add_argument('--like')
     ap.add_argument('--update', action='store_true'); ap.add_argument('--keep', action='store_true')
-    a = ap.parse_args()
+    ap.add_argument('--image', action='append', default=[]); ap.add_argument('--check')
+    a = ap.parse_intermixed_args()
     if a.cmd == 'selftest':
         from artpcb import selftest
         sys.exit(selftest.run(update=a.update, keep=a.keep))
+    if a.cmd == 'prompt' and a.check:
+        from artpcb import prompt
+        sys.exit(prompt.check(a.check))
     sides = [s for s in a.sides if s in ('front', 'back')] or ['front', 'back']
     if a.cmd == 'templates':
         from artpcb import template
@@ -82,6 +90,13 @@ def main():
                                 indent=1, ensure_ascii=False), encoding='utf8')
         print('created', f, '| put the figure pictures in', d / 'art', '| prompt colours:', json.dumps(t.c['tones'].get('prompt', {}), ensure_ascii=False))
         return
+    if a.cmd == 'prompt' and not (Path(a.job) / 'artpcb.json').exists():       # no job yet: the template's own texts
+        import tempfile
+        if not a.template:
+            sys.exit('prompt needs --job J or --template NAME')
+        a.job = str(Path(tempfile.gettempdir()) / f'artpcb-prompt-{a.template}')
+        Path(a.job).mkdir(parents=True, exist_ok=True)
+        (Path(a.job) / 'artpcb.json').write_text(json.dumps(dict(template=a.template, tag='TPL')), encoding='utf8')
     if a.cmd == 'template':
         import tempfile
         from artpcb import template, render
@@ -136,6 +151,11 @@ def main():
     if B.from_template and a.cmd in ('install', 'verify', 'drc', 'package'):
         sys.exit('no snapshot of a real board yet - run `snapshot` on the target PCB first')
 
+    if a.cmd == 'prompt':
+        from artpcb import prompt
+        if a.image and len(a.image) != len(sides):
+            sys.exit('give one --image per side, in the order of the sides (e.g. `prompt front --image raw.png`)')
+        sys.exit(prompt.run(job, B, tpl, sides, a.image, a.out))
     if a.cmd == 'check-art':
         from artpcb import artcheck
         sys.exit(artcheck.run(job, B, tpl, sides))

@@ -82,6 +82,11 @@ def run(update=False, keep=False):
             r = artcheck.side_report(job, B, s, tpl)        # check-art must run and see the laminate colour
             if not any('laminate colour (bare) used' in i for i in r['info']):
                 extra.append(f'{s}: check-art did not see the laminate colour')
+            from artpcb import prompt                       # the prompt skeleton: zones found, no banned words
+            pf = prompt.facts(job, B, s, tpl, job.src(s))
+            bad, _ = prompt.check_wording(prompt.skeleton(pf))
+            if bad or not pf['zones']:
+                extra.append(f'{s}: prompt skeleton has banned words {bad} or no zones')
         t1 = time.time()
         template.build(job, ['front'])                     # second build: the figure must come from the cache
         c = json.loads(job.p('layers', f'{job.tag}-front-check.json').read_text(encoding='utf8'))
