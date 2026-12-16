@@ -472,6 +472,24 @@ def _paint(svg, B, M, U, ox, oy, present=None):
     return {c: pad(cov((lab == c).astype('f'))) for c in (1, 2, 3, 4)}
 
 
+def _pixel_paint(cls, B, M, ox, oy):
+    """pixel mode: every board cell takes the class of the picture pixel under it (PCB_lightgraph's way: no
+    smoothing, no tracing).  Painted on the fine grid and averaged, so the contour follows the pixel edges exactly."""
+    G = PPM * PAINT
+    Hh, Ww = int(np.ceil(B.H * G)), int(np.ceil(B.W * G))
+    Hc, Wc = (Hh // PAINT) * PAINT, (Ww // PAINT) * PAINT
+    xs = ((np.arange(Wc) + .5) / G) * M.ax + M.bx - ox            # picture pixel (in the crop) under each cell centre
+    ys = ((np.arange(Hc) + .5) / G) * M.ay + M.by - oy
+    ix, iy = np.floor(xs).astype(int), np.floor(ys).astype(int)
+    okx, oky = (ix >= 0) & (ix < cls.shape[1]), (iy >= 0) & (iy < cls.shape[0])
+    lab = cls[np.clip(iy, 0, cls.shape[0] - 1)][:, np.clip(ix, 0, cls.shape[1] - 1)]
+    lab = np.where(oky[:, None] & okx[None, :], lab, 0)
+    cov = lambda m: m.reshape(Hc // PAINT, PAINT, Wc // PAINT, PAINT).mean((1, 3))
+    shape = (int(np.ceil(B.H * PPM)), int(np.ceil(B.W * PPM)))
+    pad = lambda a: np.pad(a, ((0, shape[0] - a.shape[0]), (0, shape[1] - a.shape[1])))
+    return {c: pad(cov((lab == c).astype('f'))) for c in (1, 2, 3, 4)}
+
+
 def figure(job, B, side, tpl, W):
     """trace the figure picture of `side` into tone layers, placed in window W."""
     f = tpl.fig[side]
@@ -486,14 +504,22 @@ def figure(job, B, side, tpl, W):
     y0, y1 = int(max(0, ya)), int(min(rgba.shape[0], yb) + 1)
     U = f.get('upsample', 3)
     cls = _classify(rgba[y0:y1, x0:x1], tpl.c['tones'])
-    up = _smooth_up(cls, U, f.get('sigma', 0.55))
-    up = _islands(up, int(f.get('island', 0.0015) * (M.ax * U) ** 2))
-    F = _paint(_vtrace(up), B, M, U, x0, y0, present=np.unique(up))
+    if job.pixel:                                                 # pixels as they are; specks only if asked for
+        sp = f.get('speck_px', 2)                                 # specks smaller than this many pixels (JPEG noise)
+        if f.get('island'):
+            sp = max(sp, int(f['island'] * M.ax ** 2))
+        if sp > 1:
+            cls = _islands(cls, sp)
+        F = _pixel_paint(cls, B, M, x0, y0)
+    else:
+        up = _smooth_up(cls, U, f.get('sigma', 0.55))
+        up = _islands(up, int(f.get('island', 0.0015) * (M.ax * U) ** 2))
+        F = _paint(_vtrace(up), B, M, U, x0, y0, present=np.unique(up))
     fx = {}
     if any(f.get(k) not in (None, False) for k in ('halftone', 'edges')):                     # optional effects, see effects.py
         F, fx = effects.apply(F, rgba, _classify(rgba, tpl.c['tones']), M, tpl.c['tones'], f, job.rules)
     S = Shaper(job)
-    tol = {c: 0.0015 for c in (1, 2, 3, 4)}
+    tol = {c: (0.001 if job.pixel else 0.0015) for c in (1, 2, 3, 4)}
     if f.get('edges') not in (None, False):                       # gold lines are long: coarser tolerance
         tol[3] = (f['edges'] if isinstance(f['edges'], dict) else {}).get('simplify', 0.004)
     out = {CLASS_TONE[c]: S.clean(S.iso(F[c], tol=tol[c]), 0.003, hole_min=0.003) for c in (1, 2, 3, 4)}

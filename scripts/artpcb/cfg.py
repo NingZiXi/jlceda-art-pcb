@@ -29,6 +29,9 @@ RULES = dict(
     simplify=0.003,
     enig_warn_pct=20,    # gold area above this % of one side -> a note (PCB_lightgraph's rule of thumb for ENIG art boards; confirm with the fab)
 )
+# "pixel" mode (PCB_lightgraph's way): the picture's pixels go to the layers as they are.  Only the hard clearances
+# above stay; the copper under a gold opening is the opening itself, silk may touch an opening.
+PIXEL_RULES = dict(cu_over_open=0.0, cu_to_bare=0.0, silk_to_open=0.0, simplify=0.001)
 
 # simulated finished-board colours.  A process name is "<mask>-<finish>-<silk>", e.g. blue-enig-white, red-osp-white.
 #   mask:   (mask over bare laminate, mask over copper)     finish: plated opening     silk: ink
@@ -71,6 +74,7 @@ DEFAULT = dict(
     template='',            # name of a folder in templates/ (decoration, outline, tones, default process and fields)
     process='black-enig-white',   # finished colours; a template job takes the template's process unless set here
     mode='fine',            # "fine": design first, nothing thickened or dropped.  "production": widen / drop to process minimum
+                            # "pixel": the figure's pixels as they are (no smoothing, no tracing), only the hard clearances
     tag='A',                # version label of the generated layers
     sources=dict(front='', back=''),   # figure pictures
     fields={},              # text that goes into the template's {placeholders}
@@ -96,7 +100,7 @@ class Job:
             else:
                 c[k] = v
         self.c, self.raw = c, raw
-        self.rules = dict(RULES, **c['rules'])
+        self.rules = {**RULES, **(PIXEL_RULES if c['mode'] == 'pixel' else {}), **c['rules']}
         self.tag = c['tag']
         for d in ('state', 'layers', 'gerber', 'out'):
             (self.dir / d).mkdir(parents=True, exist_ok=True)
@@ -120,7 +124,11 @@ class Job:
     # --- settings
     @property
     def fine(self):
-        return self.c['mode'] == 'fine'
+        return self.c['mode'] in ('fine', 'pixel')
+
+    @property
+    def pixel(self):
+        return self.c['mode'] == 'pixel'
 
     @property
     def palette(self):

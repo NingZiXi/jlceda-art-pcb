@@ -5,7 +5,7 @@ import difflib
 from .cfg import DEFAULT, RULES, palette
 from . import effects
 
-FIGURE = {'window', 'plates', 'fit', 'scale', 'anchor', 'offset', 'upsample', 'sigma', 'island', 'close', 'halftone', 'edges'}
+FIGURE = {'window', 'plates', 'fit', 'scale', 'anchor', 'offset', 'upsample', 'sigma', 'island', 'speck_px', 'close', 'halftone', 'edges'}
 SIDES = ('front', 'back')
 
 
@@ -24,8 +24,8 @@ def lint(job, tpl=None):
         if isinstance(raw.get(k), dict):
             _unknown(k, raw[k], SIDES, out)
     _unknown('rules', raw.get('rules', {}), RULES, out)
-    if raw.get('mode', 'fine') not in ('fine', 'production'):
-        out.append(f'mode: "{raw["mode"]}" - use fine or production')
+    if raw.get('mode', 'fine') not in ('fine', 'production', 'pixel'):
+        out.append(f'mode: "{raw["mode"]}" - use fine, pixel or production')
     if isinstance(raw.get('process'), str):
         try:
             palette(raw['process'])

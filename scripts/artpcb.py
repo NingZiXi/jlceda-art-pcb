@@ -84,7 +84,7 @@ def main():
         if f.exists():
             sys.exit(f'{f} exists already')
         (d / 'art').mkdir(exist_ok=True)
-        f.write_text(json.dumps(dict(template=t.dir.name, tag='A', sources=dict(front='art/front.png', back='art/back.png'),
+        f.write_text(json.dumps(dict(template=t.dir.name, tag='A', mode='pixel', sources=dict(front='art/front.png', back='art/back.png'),
                                      fields=t.c.get('fields', {}), figure=dict(front={}, back={}),
                                      elements=dict(front=dict(remove=[], set={}, add=[]), back=dict(remove=[], set={}, add=[]))),
                                 indent=1, ensure_ascii=False), encoding='utf8')
