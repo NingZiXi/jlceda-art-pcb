@@ -43,7 +43,7 @@ front = [
   dict(id='bar-gold', type='rect', box=[36.66, 14.95, 37.74, 24.78], tone='gold'),
   dict(id='title1', type='text', text='{name1}', x=7.1, top=6.25, cap=2.75, max_w=22.0),
   dict(id='title2', type='text', text='{name2}', x=7.1, top=9.85, cap=2.75, max_w=22.0),
-  dict(id='logo', type='wkb', file='assets/logo-{logo}.wkb', fit=[7.0, 51.6, 14.6, 58.6], tone='white'),
+  dict(id='logo', type='wkb', file='assets/logo-{logo}.wkb', fit=[7.4, 52.0, 15.7, 59.1], align='bottom', tone='white'),   # as on the Warfarin card: 1.2 mm above the quote
   dict(id='quote1', type='text', text='{quote1}', x=7.2, top=60.65, cap=0.95, max_w=26, backing=dict(tone='light', pad=[0.25, 0.25])),
   dict(id='quote2', type='text', text='{quote2}', x=7.2, top=62.5, cap=0.95, max_w=26, font=CJK, backing=dict(tone='light', pad=[0.25, 0.25])),
   dict(id='quote3', type='text', text='{quote3}', x=7.2, top=64.35, cap=0.95, max_w=26, backing=dict(tone='light', pad=[0.25, 0.25])),

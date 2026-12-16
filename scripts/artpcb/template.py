@@ -26,7 +26,8 @@ bare = mask opened with no copper: the laminate itself shows, a fifth colour):
   target c, r, w, tick (length outside the ring), gap (ticks start this far inside), dot (centre dot diameter)
   circle c, d, w (omit w for a filled disc)
   wkb    file (relative to the template folder, or the job folder for elements a job adds; may hold {field}, an empty
-         field draws nothing), fit [x0,y0,x1,y1] optional: scaled to fit the box, centred (logos)
+         field draws nothing), fit [x0,y0,x1,y1] optional: scaled to fit the box, centred
+         (align "bottom" | "top": sits on that edge of the box instead - keeps the gap to text below fixed) (logos)
   qr_frame  gap, w, corner_w, corner_len, chamfer      (frames the real protected QR fill)
   trace  pts, w, start / end: ring | pad | square | smd | via
   bus    start, path [[dir, len], ...] (dir E W N S NE NW SE SW), n, pitch, side left|right, w,
@@ -305,7 +306,8 @@ def geom(job, B, side, e, fields):
         if e.get('fit') and not g.is_empty:
             x0, y0, x1, y1 = e['fit']; a0, b0, a1, b1 = g.bounds
             k = min((x1 - x0) / (a1 - a0), (y1 - y0) / (b1 - b0))
-            g = T(g, [k, 0, 0, k, (x0 + x1) / 2 - (a0 + a1) / 2 * k, (y0 + y1) / 2 - (b0 + b1) / 2 * k])
+            dy = {'top': y0 - b0 * k, 'bottom': y1 - b1 * k}.get(e.get('align'), (y0 + y1) / 2 - (b0 + b1) / 2 * k)
+            g = T(g, [k, 0, 0, k, (x0 + x1) / 2 - (a0 + a1) / 2 * k, dy])
         return g
     raise SystemExit(f'unknown template element type {t!r}')
 

@@ -60,7 +60,7 @@ python artpcb.py preview --job J --tags A --crop front:脸:10,30,30,45
 | qr_frame | `gap`、`w`、`corner_w`、`corner_len`、`chamfer`。框住板上真实的二维码填充图元 |
 | trace | `pts`、`w`、`start` / `end`：ring / pad / square / smd / via |
 | bus | `start`、`path` [[方向, 长度], ...]（方向 E W N S NE NW SE SW）、`n`、`pitch`、`side`（沿走向看在左还是右）、`w`、`start_cap`、`end_caps`（循环使用，`none` 表示无端头）、`end_stagger`（奇数根加长，负数缩短）、`start_stagger`（第 i 根起点往后错开 i 倍） |
-| wkb | `file`（矢量图块；模板里的相对路径从模板目录算，任务 `add` 的从任务目录算；可含 `{字段}`）、`fit`（给一个框就等比缩放居中放进去，用于 logo，此时原图单位随意） |
+| wkb | `file`（矢量图块；模板里的相对路径从模板目录算，任务 `add` 的从任务目录算；可含 `{字段}`）、`fit`（给一个框就等比缩放居中放进去，用于 logo，此时原图单位随意）、`align`（`bottom` / `top`：贴框的下沿 / 上沿，下面有文字时用 bottom 保持间距） |
 
 **text 的说明**
 - `rot: 90` 表示从下往上读：`x` 是字块左边，`top` 是字块下端。`rot: 270` 表示从上往下读：`x` 是字块左边，`top` 是字块上端。
