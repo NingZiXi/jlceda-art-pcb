@@ -94,6 +94,12 @@ def run(update=False, keep=False):
             extra.append('second build did not use the figure cache')
         print(f'build {t_build:.0f}s, cached rebuild of the front {time.time() - t1:.0f}s')
         got = measure(job, outs)
+        cfg = json.loads((d / 'artpcb.json').read_text(encoding='utf8'))   # pixel mode (default for new jobs) must build too
+        (d / 'artpcb.json').write_text(json.dumps(dict(cfg, mode='pixel', tag='PX')), encoding='utf8')
+        pj = Job(d); pj.c['process'] = job.c['process']
+        _, _, _, pf = template.build(pj, ['front'])
+        if pf:
+            extra.append(f'pixel mode: {pf}')
         print(json.dumps({s: {k: v for k, v in g.items() if k != 'failures'} for s, g in got.items()}, ensure_ascii=False))
         if update:
             if extra:

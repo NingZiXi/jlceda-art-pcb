@@ -43,10 +43,11 @@
 
 ## DRC
 
-- `eda.pcb_Drc.check(...)` 在这类板上返回 `undefined`。
+- `eda.pcb_Drc.check(...)` 在早期的小刻板上返回 `undefined`。
 - `eda.pcb_Drc.checkDetailed({includeGroups: true})` 返回 `{state: 'failed', totalCount: 0, failedItems: 0, violations: []}`——状态"失败"但违规 0 条，没有可用结论。
+- 用户关掉 PCB 标签页后 `pcb_tab()` 会超时：先 `eda.dmt_EditorControl.openDocument(pcbUuid)` 再 `waitForDocumentReady`。
 - 刚切完标签页立即调用会抛"指定的主题消息在对应的画布内没有相关订阅"。
-- 所以 `drc` 命令多半输出 `inconclusive`。照实汇报，请用户在编辑器里运行 设计 → 检查 DRC 并把结果告诉你。
+- 2026-12-15 在模板板子上 `drc` 能拿到结论：4 条 Board Outline to Image（编辑器按图像外接矩形算，实际铜距板边 0.32 mm）。拿不到时 `drc` 输出 `inconclusive`。照实汇报，请用户在编辑器里运行 设计 → 检查 DRC 并把结果告诉你。
 
 ## 导出工程
 
@@ -61,6 +62,7 @@
 | `template`、`init`、`build`、`preview` | 模板任务已在本地实测（pass-blue；合成测试图和用户改好的立绘都跑过，硬规则通过）|
 | `snapshot` | 已在线实测（板框、挖槽、留位读取正确，预览页在前台时能自动切换）|
 | `install --dry-run` | 预检部分已实测（能发现图元与快照不一致并停止）|
-| `install --apply`、`verify`、`drc`、`package` | 早期在小刻板上多次成功执行过；整理成模板流程后还没有在线跑过。第一次使用时先 `--dry-run`，并盯着输出 |
+| `install --apply`、`verify`、`drc` | 模板流程已在线实测（2026-12-15，终末地陈千羽工程复制出的 Board1_1：先写 D 版、再写像素直出 P1 版；6 层吻合 99.9%+，板框不变；DRC 报 4 条板框到图像的外接矩形提示）。复制板子用 `eda.dmt_Board.copyBoard`，写入前要对新 PCB 重新 `snapshot` |
+| `package` | 整理成模板流程后还没有在线跑过 |
 
 用过之后把这张表更新掉。
