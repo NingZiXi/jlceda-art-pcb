@@ -45,6 +45,7 @@
 
 - `eda.pcb_Drc.check(...)` 在早期的小刻板上返回 `undefined`。
 - `eda.pcb_Drc.checkDetailed({includeGroups: true})` 返回 `{state: 'failed', totalCount: 0, failedItems: 0, violations: []}`——状态"失败"但违规 0 条，没有可用结论。
+- 编辑器重启后会话 ID 会变（旧 ID 报 SESSION_NOT_FOUND），窗口里也没有打开的工程：`session list` 取新 ID 写进任务的 `eda.session`，`eda.dmt_Project.openProject(工程uuid)` + `waitForReady()` 打开工程，再 `openDocument(pcbUuid)`。重开后图元 ID 会变，必须重新 `snapshot`。
 - 用户关掉 PCB 标签页后 `pcb_tab()` 会超时：先 `eda.dmt_EditorControl.openDocument(pcbUuid)` 再 `waitForDocumentReady`。
 - 刚切完标签页立即调用会抛"指定的主题消息在对应的画布内没有相关订阅"。
 - 2026-12-15 在模板板子上 `drc` 能拿到结论：4 条 Board Outline to Image（编辑器按图像外接矩形算，实际铜距板边 0.32 mm）。拿不到时 `drc` 输出 `inconclusive`。照实汇报，请用户在编辑器里运行 设计 → 检查 DRC 并把结果告诉你。
