@@ -1,0 +1,26 @@
+jlceda-art-pcb
+Copyright 2026 宁子希 (NingZiXi)
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party ideas and libraries
+-------------------------------
+- PCB_lightgraph (https://github.com/tomatorigid/PCB_lightgraph), MIT License, by tomatorigid:
+  the pixel-to-layer approach, curved edges, halftone transitions and metal outlines follow its ideas.
+  No source code from it is included here.
+- vtracer, Shapely, contourpy, NumPy, SciPy, Pillow, PyMuPDF, Matplotlib are used as installed
+  dependencies and are not redistributed.
+
+Third-party content NOT covered by the Apache License
+-----------------------------------------------------
+This is an unofficial fan-made tool, not affiliated with or endorsed by Hypergryph.
+
+- templates/pass-blue/assets/src/logo-*.png and the vector files traced from them
+  (templates/pass-blue/assets/logo-*.wkb): faction emblems of Rhodes Island, Endfield Industries and
+  Hongshan Academy from "Arknights" / "Arknights: Endfield".
+- examples/chen-qianyu/: artwork of the character Chen Qianyu and the related names.
+- The pass-blue card layout is modelled on the visual style of "Arknights: Endfield".
+
+These belong to Hypergryph and their respective owners. They are included for personal,
+non-commercial fan creation only. Replace them with material you have the right to use before any
+commercial use.

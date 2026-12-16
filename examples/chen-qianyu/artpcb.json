@@ -1,0 +1,27 @@
+{
+ "template": "pass-blue",
+ "tag": "A",
+ "fields": {
+  "name1": "CHEN",
+  "name2": "QIANYU",
+  "quote1": "BREAK WHAT MUST BE BROKEN",
+  "quote2": "当破即破，当断即断",
+  "quote3": "",
+  "tag1": "OPERATOR OF",
+  "tag2": "ENDFIELD",
+  "brand1": "ENDFIELD",
+  "brand2": "INDUSTRIES",
+  "sub1": "CRISIS RESPONSE TEAM",
+  "sub2": "CONFIDENTIAL ARCHIVE",
+  "name_full": "CHIXIAO SWORDPLAY",
+  "name_line2": "ARCHIVE",
+  "archive": "HONGSHAN CRATER // TANJIAN HALL",
+  "stamp": "CONFIDENTIAL // RESTRICTED ACCESS",
+  "logo": "endfield"
+ },
+ "sources": {
+  "front": "art/front.jpg",
+  "back": "art/back.jpg"
+ },
+ "mode": "pixel"
+}

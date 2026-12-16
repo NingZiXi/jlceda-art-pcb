@@ -2,3 +2,10 @@ __pycache__/
 *.pyc
 .DS_Store
 Thumbs.db
+
+# example build output
+examples/*/cache/
+examples/*/gerber/
+examples/*/layers/
+examples/*/out/
+examples/*/state/
