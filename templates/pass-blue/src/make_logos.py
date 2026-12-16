@@ -3,7 +3,8 @@ vtracer (binary, spline) and store the ink as assets/logo-<name>.wkb (picture pi
 it into its fit box).  Run  python make_logos.py  after adding or changing a source picture.
 
 Sources: name -> (file, how to find the ink).  'dark' = dark opaque pixels on a transparent / light ground,
-'light' = light pixels on a black ground (grey counts as ink).
+'light' = light pixels on a black ground (grey counts as ink), 'alpha' = whatever is opaque (a white logo on a
+transparent ground).
 """
 import sys, re
 from pathlib import Path
@@ -13,9 +14,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'scripts'))
 from artpcb.trace import subpaths
 
 T = Path(__file__).resolve().parents[1]
-SOURCES = {'endfield': ('logo-endfield.png', 'dark'), 'rhodes': ('logo-rhodes.png', 'light')}
+SOURCES = {'endfield': ('logo-endfield.png', 'dark'), 'rhodes': ('logo-rhodes.png', 'light'),
+           'hongshan': ('logo-hongshan.png', 'alpha', 'polygon')}   # straight strokes: keep corners sharp
 UP = 4                                   # trace on a 4x bicubic upscale: smoother curves, same shapes
-THR = {'dark': 128, 'light': 190}  # 'light': grey (the bars under RHODES ISLAND) counts as ink
+THR = {'dark': 128, 'light': 190, 'alpha': 128}  # 'light': grey (the bars under RHODES ISLAND) counts as ink
 
 
 def ink(path, kind):
@@ -24,18 +26,21 @@ def ink(path, kind):
     lum = L * A + 255 * (1 - A)          # composite on white
     if kind == 'light':
         lum = 255 - (L * A)              # composite on black, inverted: ink dark
+    if kind == 'alpha':
+        lum = 255 * (1 - A)              # opaque = ink
     m = lum < THR[kind]
     ys, xs = np.nonzero(m); pad = 4
     y0, y1, x0, x1 = max(ys.min() - pad, 0), ys.max() + pad + 1, max(xs.min() - pad, 0), xs.max() + pad + 1
     g = Image.fromarray(lum[y0:y1, x0:x1].clip(0, 255).astype('u1'))
-    g = np.asarray(g.resize((g.width * UP, g.height * UP), Image.BICUBIC)) < THR[kind]
+    rs = Image.NEAREST if kind == 'alpha' else Image.BICUBIC   # small pixel-drawn logo: keep its corners square
+    g = np.asarray(g.resize((g.width * UP, g.height * UP), rs)) < THR[kind]
     return g, m[y0:y1, x0:x1]
 
 
-def trace(mask):
+def trace(mask, mode='spline'):
     h, w = mask.shape
     rgba = np.dstack([np.where(mask, 0, 255).astype('u1')] * 3 + [np.full((h, w), 255, 'u1')])
-    cfg = vtracer.Config(clustering='binary', mode='spline', filter_speckle=UP, corner_threshold=60,
+    cfg = vtracer.Config(clustering='binary', mode=mode, filter_speckle=UP, corner_threshold=60,
                          length_threshold=4.0, splice_threshold=45, path_precision=3)
     svg = cfg.convert_pixels(rgba.tobytes(), w, h)
     shapes = []
@@ -59,9 +64,9 @@ def check(g, m):
 
 
 if __name__ == '__main__':
-    for name, (f, kind) in SOURCES.items():
+    for name, (f, kind, *mode) in SOURCES.items():
         up, m = ink(T / 'assets' / 'src' / f, kind)
-        g = trace(up)
+        g = trace(up, *mode)
         g = sh.affinity.scale(g, 1 / UP, 1 / UP, origin=(0, 0)).simplify(0.05)
         print(name, 'pixels', m.shape, 'polygons', len(getattr(g, 'geoms', [g])), 'vertices', sh.get_num_coordinates(g),
               'mismatch %.2f%% of ink' % (100 * check(sh.affinity.scale(g, UP, UP, origin=(0, 0)), m)))

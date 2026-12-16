@@ -21,7 +21,7 @@
 
 | 键 | 默认 | 位置 |
 |---|---|---|
-| logo | rhodes | 正面引言上方的阵营图：rhodes（罗德岛）、endfield（终末地）、空 = 不放 |
+| logo | rhodes | 正面引言上方的阵营图：rhodes（罗德岛）、endfield（终末地）、hongshan（宏山科学院）、空 = 不放 |
 | name1 / name2 | WARFARIN / R106 | 正面左上大标题两行（name2 可以留空） |
 | quote1 / quote2 / quote3 | I HAVE ALWAYS BEEN ME / 我依然是我 / （空） | 正面引言，三行，带浅色高亮底。quote2 默认用中文字体 |
 | tag1 / tag2 | OPERATOR OF / ENDFIELD | 正面左下竖排金字（从上往下读） |
@@ -51,7 +51,7 @@
 | 地形线（金，压在人物上） | `contours`（`assets/front-contours.wkb`，从华法林底图描下来的固定图块） |
 | 外框 | `rail-out`、`rail-band`、`rail-in`、`barcode`、`stripes`、`bar-gold`、`xmark1/2`、`rule`、`hatch`、`icon`、`icon-plus`、`block`、`bar-frame`、`bar` |
 | 文字 | `title1/2`、`quote1/2/3`、`tag1/2` |
-| logo 位 | 阵营图，`fields.logo` 选：`rhodes`（罗德岛，默认）、`endfield`（终末地）、`""`（不放）。白色丝印，没有底板（人物从空隙里透出来，线条四周留 0.15 mm），自动缩放进框（x 7.4–15.7，y 52.0–59.1，和华法林原图一致），底边对齐，离引言高亮框 1.2 mm。新增阵营：原图放进 `assets/src/`，在 `src/make_logos.py` 的 `SOURCES` 里登记，运行它生成 `assets/logo-<名字>.wkb`。用户自己的矢量 logo 也可以 `set` 里直接给 `file` |
+| logo 位 | 阵营图，`fields.logo` 选：`rhodes`（罗德岛，默认）、`endfield`（终末地）、`hongshan`（宏山科学院，原图只有 120 px，两侧竖线约 0.07 mm 宽，细于丝印下限，实物上可能印不出来）、`""`（不放）。白色丝印，没有底板（人物从空隙里透出来，线条四周留 0.15 mm），自动缩放进框（x 7.4–15.7，y 52.0–59.1，和华法林原图一致），底边对齐，离引言高亮框 1.2 mm。新增阵营：原图放进 `assets/src/`，在 `src/make_logos.py` 的 `SOURCES` 里登记，运行它生成 `assets/logo-<名字>.wkb`。用户自己的矢量 logo 也可以 `set` 里直接给 `file` |
 
 **背面**
 
